@@ -58,7 +58,11 @@ sin ejecutar código. Cada fallo indica archivo y línea.
 - Las implementaciones `sqlite_*` solo las importa `app/composicion.py`,
   que es el único archivo exento.
 - `app/chatbot.py` es el punto de entrada de terminal y tiene sus dependencias
-  explícitas en `REGLAS` de `tests/test_importaciones.py`.
+  explícitas en `REGLAS` de `tests/test_importaciones.py`. Con
+  `--usuario-id X --mensaje "..."` (repetible) procesa esos mensajes, imprime
+  una línea JSON por respuesta y termina: así lo usa `aithea-oficina` como
+  agente secretario. Las confirmaciones pendientes viven en memoria, por eso el
+  «sí» va en la misma llamada (`--mensaje "..." --mensaje sí`).
 - `app/telegram/` usa un mapeo inyectado de `chat_id` a `usuario_id`; solo su
   configuración lee `TELEGRAM_BOT_TOKEN` y `TELEGRAM_CHAT_ID`. No crea usuarios,
   no usa webhook y comparte el router y las conversaciones con el teclado.
