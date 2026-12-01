@@ -312,3 +312,18 @@ def test_listar_lo_de_hoy_usa_resumen_y_no_consulta_el_motor(entorno, texto):
     assert resultado["ok"] is True
     assert resultado["datos"]["dia"] == "2026-10-23"
     assert entorno[2].ultimo_historial == []
+
+
+@pytest.mark.parametrize(
+    ("texto", "dia"),
+    [
+        ("¿Qué tengo hoy?", "2026-10-23"),
+        ("¿Qué tengo mañana?", "2026-10-24"),
+        ("¿qué tengo pasado mañana?", "2026-10-25"),
+    ],
+)
+def test_resumen_respeta_hoy_manana_y_pasado_manana(entorno, texto, dia):
+    resultado = procesar(entorno, texto)
+
+    assert resultado["ok"] is True
+    assert resultado["datos"]["dia"] == dia
