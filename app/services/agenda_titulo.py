@@ -21,7 +21,7 @@ class ServicioAgendaPorTitulo:
         """Cancela el evento cuyo título coincide exactamente.
 
         Raises:
-            EventoNoEncontrado: Si no hay ningún evento con ese título.
+            ErrorResolucionNombre: Si ningún evento (o más de uno) tiene ese título.
         """
         evento_id = self._agenda.resolver_evento_id(usuario_id, titulo)
         return self._agenda.cancelar_evento(usuario_id, evento_id)
@@ -36,7 +36,7 @@ class ServicioAgendaPorTitulo:
         """Reprograma el evento cuyo título coincide exactamente.
 
         Raises:
-            EventoNoEncontrado: Si no hay ningún evento con ese título.
+            ErrorResolucionNombre: Si ningún evento (o más de uno) tiene ese título.
             EventoNoActivo: Si el evento está cancelado o completado.
             ConflictoDeHorario: Si las nuevas horas se solapan con otro evento.
         """

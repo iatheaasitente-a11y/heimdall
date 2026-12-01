@@ -10,7 +10,7 @@ from app.repositories.sqlite_eventos import RepositorioEventosSQLite
 from app.repositories.sqlite_usuarios import RepositorioUsuariosSQLite
 from app.services.agenda import ServicioAgenda
 from app.services.agenda_titulo import ServicioAgendaPorTitulo
-from app.services.errores import EventoNoEncontrado
+from app.services.errores import ErrorResolucionNombre
 
 MAD = ZoneInfo("Europe/Madrid")
 
@@ -57,14 +57,14 @@ def test_reprogramar_por_titulo_cambia_las_horas():
 
 def test_cancelar_por_titulo_inexistente_lanza_error():
     agenda, por_titulo, usuario, conexion = _crear_entorno()
-    with pytest.raises(EventoNoEncontrado):
+    with pytest.raises(ErrorResolucionNombre):
         por_titulo.cancelar_por_titulo(usuario.id, "No existe")
     conexion.close()
 
 
 def test_reprogramar_por_titulo_inexistente_lanza_error():
     agenda, por_titulo, usuario, conexion = _crear_entorno()
-    with pytest.raises(EventoNoEncontrado):
+    with pytest.raises(ErrorResolucionNombre):
         por_titulo.reprogramar_por_titulo(
             usuario.id, "No existe", madrid(20, 10), madrid(20, 11)
         )
