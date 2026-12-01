@@ -267,7 +267,7 @@ class ReglasDeterministas:
         if _es_resumen_de_hoy(normalizado):
             return self._herramientas.obtener("resumen_del_dia").ejecutar(
                 usuario_id,
-                {"dia": self._hoy(usuario_id)},
+                {"dia": _dia_del_resumen(normalizado, self._hoy(usuario_id))},
             )
 
         if _es_proxima_cita(normalizado):
@@ -1131,6 +1131,15 @@ _PATRON_RESUMEN_HOY = re.compile(
 def _es_resumen_de_hoy(texto: str) -> bool:
     """Reconoce consultas breves sobre los elementos del dia actual."""
     return _PATRON_RESUMEN_HOY.search(texto) is not None
+
+
+def _dia_del_resumen(texto: str, hoy: date) -> date:
+    """Día que pide una consulta de resumen: hoy, mañana o pasado mañana."""
+    if re.search(r"\bpasado\s+manana\b", texto, re.IGNORECASE):
+        return hoy + timedelta(days=2)
+    if re.search(r"\bmanana\b", texto, re.IGNORECASE):
+        return hoy + timedelta(days=1)
+    return hoy
 
 def _es_consulta_habito(texto: str) -> bool:
     """Reconoce preguntas de progreso o racha que mencionan un hábito."""
