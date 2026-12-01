@@ -43,3 +43,4 @@ Mantener un historial claro de qué se hizo, qué se validó, qué problemas apa
 
 - [2026-11-12 — tarde](2026-11-12-tarde.md)
 - [2026-11-13](2026-11-13.md)
+- [2026-12-01](2026-12-01.md)
