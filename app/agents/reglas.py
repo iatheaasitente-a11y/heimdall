@@ -264,6 +264,10 @@ class ReglasDeterministas:
         if rango is not None:
             return self._consultar_periodo(usuario_id, rango)
 
+        lista = _lista_pedida(normalizado)
+        if lista is not None:
+            return self._herramientas.obtener(lista).ejecutar(usuario_id, {})
+
         if _es_resumen_de_hoy(normalizado):
             return self._herramientas.obtener("resumen_del_dia").ejecutar(
                 usuario_id,
@@ -1131,6 +1135,22 @@ _PATRON_RESUMEN_HOY = re.compile(
 def _es_resumen_de_hoy(texto: str) -> bool:
     """Reconoce consultas breves sobre los elementos del dia actual."""
     return _PATRON_RESUMEN_HOY.search(texto) is not None
+
+
+_PATRON_LISTA = re.compile(
+    r"^(?:(?:lista(?:r)?|muestrame|ensename|dime|ver)\s+(?:todos\s+)?(?:mis|los)\s+"
+    r"|(?:que|cuales\s+son\s+(?:mis|los))\s+"
+    r"|mis\s+)(habitos|objetivos)(?:\s+tengo)?$",
+    re.IGNORECASE,
+)
+
+
+def _lista_pedida(texto: str) -> str | None:
+    """Herramienta de listado para «lista mis hábitos», «¿qué objetivos tengo?»…, o ``None``."""
+    coincidencia = _PATRON_LISTA.search(texto.strip(" ?¿!¡."))
+    if coincidencia is None:
+        return None
+    return f"{coincidencia.group(1).lower()}_listar"
 
 
 def _dia_del_resumen(texto: str, hoy: date) -> date:
