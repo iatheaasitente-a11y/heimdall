@@ -5,6 +5,7 @@ import json
 import logging
 import sqlite3
 import sys
+from collections.abc import Callable
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -16,6 +17,39 @@ from app.llm.configuracion import crear_motor
 from app.llm.ollama import MotorOllama
 
 _REGISTRO = logging.getLogger(__name__)
+
+
+def _lector(mensajes: list[str] | None) -> Callable[[], str | None]:
+    """Devuelve la fuente de turnos: el teclado o una lista fija de mensajes.
+
+    La función devuelta entrega el texto de cada turno o ``None`` al terminar.
+    """
+    if mensajes is None:
+
+        def leer_teclado() -> str | None:
+            try:
+                return input("Tú: ").strip()
+            except EOFError:
+                return None
+
+        return leer_teclado
+    pendientes = [mensaje.strip() for mensaje in reversed(mensajes)]
+    return lambda: pendientes.pop() if pendientes else None
+
+
+def _conversacion(aplicacion, usuario_id: UUID, argumentos: argparse.Namespace):
+    """Inicia la conversación o, con ``--mensaje``, continúa la última activa."""
+    if argumentos.mensaje is None:
+        return aplicacion.conversaciones.iniciar_conversacion(
+            usuario_id, argumentos.titulo or "Conversación de terminal"
+        )
+    titulo = argumentos.titulo or "Mensajes sueltos"
+    for conversacion in aplicacion.conversaciones.listar_conversaciones(
+        usuario_id, solo_activas=True
+    ):
+        if conversacion.titulo == titulo:
+            return conversacion
+    return aplicacion.conversaciones.iniciar_conversacion(usuario_id, titulo)
 
 
 def main() -> None:
@@ -33,10 +67,25 @@ def main() -> None:
     parser.add_argument("--nombre", default="Usuario", help="Nombre del usuario nuevo.")
     parser.add_argument(
         "--titulo",
-        default="Conversación de terminal",
-        help="Título de la conversación nueva.",
+        help=(
+            "Título de la conversación. Por defecto «Conversación de terminal» "
+            "(interactivo) o «Mensajes sueltos» (con --mensaje)."
+        ),
+    )
+    parser.add_argument(
+        "--mensaje",
+        action="append",
+        help=(
+            "Procesa este mensaje, imprime la respuesta JSON (una línea) y termina, "
+            "para usar Heimdall desde otros programas. Requiere --usuario-id. "
+            "Se puede repetir: las confirmaciones pendientes viven en memoria, así "
+            "que «sí» debe ir en la misma llamada (--mensaje '...' --mensaje sí). "
+            "Continúa la última conversación activa con el mismo título."
+        ),
     )
     argumentos = parser.parse_args()
+    if argumentos.mensaje is not None and not argumentos.usuario_id:
+        parser.error("--mensaje requiere --usuario-id")
     inicializar_base_datos(argumentos.database)
     with sesion_sqlite(argumentos.database) as conexion:
         motor = crear_motor()
@@ -60,15 +109,13 @@ def main() -> None:
         else:
             usuario_id = aplicacion.usuarios.registrar(argumentos.nombre).id
             print(f"Usuario creado: {usuario_id}")
-        conversacion = aplicacion.conversaciones.iniciar_conversacion(
-            usuario_id,
-            argumentos.titulo,
-        )
-        print("Escribe /salir para terminar.")
+        conversacion = _conversacion(aplicacion, usuario_id, argumentos)
+        if argumentos.mensaje is None:
+            print("Escribe /salir para terminar.")
+        leer = _lector(argumentos.mensaje)
         while True:
-            try:
-                texto = input("Tú: ").strip()
-            except EOFError:
+            texto = leer()
+            if texto is None:
                 break
             if texto.casefold() in {"/salir", "/exit"}:
                 break

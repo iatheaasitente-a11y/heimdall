@@ -297,3 +297,91 @@ def _entrada_confirmacion(estado_hilo):
     indice = getattr(estado_hilo, "indice", 0)
     estado_hilo.indice = indice + 1
     return ("sí", "/salir")[indice]
+
+
+def test_mensaje_unico_responde_y_termina_sin_leer_teclado(
+    tmp_path, monkeypatch, capsys
+):
+    ruta = tmp_path / "unico.sqlite3"
+    chatbot.inicializar_base_datos(ruta)
+    with chatbot.sesion_sqlite(ruta) as conexion:
+        aplicacion = crear_composicion(
+            conexion, lambda: datetime(2026, 11, 12, 12, tzinfo=UTC), MotorFalso([])
+        )
+        usuario_id = aplicacion.usuarios.registrar("Usuario").id
+    monkeypatch.setattr(chatbot, "crear_motor", lambda: MotorFalso([]))
+    monkeypatch.setattr(
+        "builtins.input",
+        lambda _prompt: (_ for _ in ()).throw(AssertionError("no debe leer teclado")),
+    )
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "chatbot",
+            "--database",
+            str(ruta),
+            "--usuario-id",
+            str(usuario_id),
+            "--mensaje",
+            "¿Qué tengo hoy?",
+        ],
+    )
+
+    chatbot.main()
+
+    lineas = capsys.readouterr().out.strip().splitlines()
+    assert len(lineas) == 1
+    assert "ok" in json.loads(lineas[0])
+    with sqlite3.connect(ruta) as conexion:
+        roles = [
+            fila[0]
+            for fila in conexion.execute("SELECT rol FROM mensajes ORDER BY rowid")
+        ]
+    assert roles == ["usuario", "asistente"]
+
+
+def test_varios_mensajes_en_una_llamada_permiten_confirmar(
+    tmp_path, monkeypatch, capsys
+):
+    ruta = tmp_path / "confirmar.sqlite3"
+    chatbot.inicializar_base_datos(ruta)
+    with chatbot.sesion_sqlite(ruta) as conexion:
+        aplicacion = crear_composicion(
+            conexion, lambda: datetime(2026, 11, 12, 12, tzinfo=UTC), MotorFalso([])
+        )
+        usuario_id = aplicacion.usuarios.registrar("Usuario").id
+    monkeypatch.setattr(chatbot, "crear_motor", lambda: None)  # solo reglas
+
+    def enviar(*textos):
+        argv = ["chatbot", "--database", str(ruta), "--usuario-id", str(usuario_id)]
+        for texto in textos:
+            argv += ["--mensaje", texto]
+        monkeypatch.setattr("sys.argv", argv)
+        chatbot.main()
+        return [json.loads(linea) for linea in capsys.readouterr().out.splitlines()]
+
+    propuesta, hecho = enviar("recuérdame llamar a mamá mañana a las 10", "sí")
+    assert "confirmar" in propuesta["datos"]
+    assert hecho["ok"] is True
+    (otra,) = enviar("¿qué tengo hoy?")
+    assert otra["ok"] is True
+    with sqlite3.connect(ruta) as conexion:
+        conversaciones = conexion.execute(
+            "SELECT titulo FROM conversaciones"
+        ).fetchall()
+        recordatorios = conexion.execute(
+            "SELECT COUNT(*) FROM recordatorios"
+        ).fetchone()[0]
+    assert conversaciones == [("Mensajes sueltos",)]  # la segunda llamada continúa
+    assert recordatorios == 1
+
+
+def test_mensaje_unico_exige_usuario(monkeypatch, capsys):
+    monkeypatch.setattr("sys.argv", ["chatbot", "--mensaje", "hola"])
+    try:
+        chatbot.main()
+    except SystemExit as salida:
+        assert salida.code == 2
+    else:
+        raise AssertionError("debía terminar con error")
+    assert "--mensaje requiere --usuario-id" in capsys.readouterr().err
