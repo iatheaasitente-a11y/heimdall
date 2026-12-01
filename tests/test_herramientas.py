@@ -627,7 +627,7 @@ def test_resumen_del_dia_compone_servicios_reales(entorno):
         "dia": "2026-10-24",
         "eventos": [{"titulo": "Entrenar", "inicio": "12:00", "fin": "13:00"}],
         "habitos_pendientes": ["Leer"],
-        "recordatorios": ["Llamar"],
+        "recordatorios": ["Entrenar empieza a las 12:00", "Llamar"],
     }
 
 
