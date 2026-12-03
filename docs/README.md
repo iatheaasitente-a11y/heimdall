@@ -28,7 +28,7 @@ lenguaje interpreta y explica; Python calcula; SQLite conserva los datos.
 - Telegram: `python -m app.bot_telegram` (o `arrancar_heimdall.ps1` en
   Windows). El token y los IDs van en variables de entorno, nunca en el repo.
 - NBA: solo hay una fuente falsa (`app/domain/nba/falsa.py`).
-- Última suite completa: 903 tests aprobados.
+- Última suite completa: 912 tests aprobados.
 
 ## Ejecutar
 ```bash
@@ -74,7 +74,13 @@ python -m app.agente --usuario-id <UUID> "recuérdame llamar a mamá mañana a l
   con `--confirmar`. Un agente nunca confirma por su cuenta.
 - `motor`: `reglas` u `ollama:<modelo>`.
 
-Desde Python: `from app.agente import ejecutar_tarea`.
+Con `--solo-resumen` la respuesta no lleva `resultado` sino `resumen`: solo
+recuentos, fechas y el estado (por ejemplo «2026-12-04: 1 evento,
+2 recordatorios, 0 hábitos pendientes.»), sin títulos, nombres, mensajes ni
+identificadores. Es el modo que debe usar el `secretario` de la oficina para
+que los datos personales no salgan de Madre.
+
+Desde Python: `from app.agente import ejecutar_tarea` (`solo_resumen=True`).
 
 Para crear el usuario la primera vez: `python -m app.chatbot --nombre "Tu nombre"`
 imprime su UUID.

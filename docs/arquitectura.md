@@ -72,6 +72,8 @@ sin ejecutar código. Cada fallo indica archivo y línea.
   `necesita_confirmacion: true`. Cuando la persona usuaria dice que sí, la
   oficina repite la tarea con `--confirmar`. Comprueba antes que Ollama
   responde (`/api/version`, 2 s) y, si no, trabaja solo con reglas.
+  Con `--solo-resumen` devuelve `resumen` (recuentos y fechas) en lugar de
+  `resultado`, para agentes que no deben ver datos personales.
 - `app/bot_telegram.py` arranca Telegram (`python -m app.bot_telegram`): lee
   `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` y `HEIMDALL_USUARIO_ID` del entorno,
   asocia esos chats a ese usuario y alterna el envío de recordatorios vencidos
