@@ -14,11 +14,17 @@ la persona usuaria, nunca otro agente: cuando diga que sí, la oficina repite la
 misma tarea con ``--confirmar`` y Heimdall envía el «sí» en la misma llamada.
 
 Si Ollama no responde, Heimdall sigue funcionando solo con sus reglas.
+
+Con ``--solo-resumen`` el JSON no lleva ``resultado`` sino ``resumen``: un
+texto con recuentos, fechas y el estado de la operación, sin títulos, nombres,
+mensajes ni identificadores. Es lo que debe recibir un agente que no tiene por
+qué ver los datos personales (por ejemplo, el ``secretario`` de la oficina).
 """
 
 import argparse
 import json
 import os
+import re
 import sys
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -48,6 +54,7 @@ def ejecutar_tarea(
     motor: MotorLLM | None | object = _SIN_INDICAR,
     reloj: Callable[[], datetime] = lambda: datetime.now(UTC),
     espera_ollama: float = 2.0,
+    solo_resumen: bool = False,
 ) -> dict[str, object]:
     """Procesa una tarea y devuelve un diccionario serializable a JSON.
 
@@ -64,6 +71,8 @@ def ejecutar_tarea(
         motor: Motor LLM a usar; por defecto el de ``HEIMDALL_LLM``.
         reloj: Hora actual (para tests).
         espera_ollama: Segundos para comprobar que Ollama responde.
+        solo_resumen: Sustituye ``resultado`` por ``resumen`` (sin datos
+            personales).
     """
     tarea = (tarea or "").strip()
     base: dict[str, object] = {"tarea": tarea}
@@ -99,14 +108,69 @@ def ejecutar_tarea(
             )
             confirmada = True
     pendiente = _pide_confirmacion(salida)
-    return {
+    respuesta = {
         **base,
         # ok: Heimdall entendió y no hubo error (una propuesta también cuenta).
         "ok": salida.get("ok") is True or pendiente,
         "necesita_confirmacion": pendiente,
         "confirmada": confirmada,
-        "resultado": salida,
     }
+    if solo_resumen:
+        respuesta["resumen"] = resumir(salida, pendiente)
+    else:
+        respuesta["resultado"] = salida
+    return respuesta
+
+
+_FECHA_HORA = re.compile(r"\b\d{2}/\d{2}/\d{4}(?: \d{2}:\d{2})?\b|\b\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2})?")
+
+
+def _plural(cantidad: int, singular: str, plural: str) -> str:
+    return f"{cantidad} {singular if cantidad == 1 else plural}"
+
+
+def _fechas(texto: str) -> str:
+    """Solo las fechas y horas de un texto, sin el resto (que puede ser personal)."""
+    encontradas = [f.replace("T", " ") for f in _FECHA_HORA.findall(texto)]
+    return ", ".join(dict.fromkeys(encontradas))
+
+
+def resumir(salida: dict[str, object], pendiente: bool = False) -> str:
+    """Resume la salida de Heimdall sin títulos, nombres, mensajes ni UUID.
+
+    Solo deja recuentos, fechas y horas, y el estado de la operación.
+    """
+    datos = salida.get("datos")
+    if pendiente:
+        texto = " ".join(
+            t for t in (salida.get("datos"), salida.get("error")) if isinstance(t, str)
+        )
+        cuando = _fechas(texto)
+        return "Propuesta pendiente de que la persona usuaria la confirme" + (
+            f" ({cuando})." if cuando else "."
+        )
+    if salida.get("ok") is not True:
+        error = salida.get("error")
+        if isinstance(error, str) and error.startswith("No he podido interpretar"):
+            return "Heimdall no ha entendido la petición."
+        return "Heimdall no ha podido hacerlo (falta información o hubo un error)."
+    if isinstance(datos, dict) and "dia" in datos:
+        partes = [
+            _plural(len(datos.get("eventos") or []), "evento", "eventos"),
+            _plural(len(datos.get("recordatorios") or []), "recordatorio", "recordatorios"),
+            _plural(
+                len(datos.get("habitos_pendientes") or []),
+                "hábito pendiente",
+                "hábitos pendientes",
+            ),
+        ]
+        return f"{datos['dia']}: " + ", ".join(partes) + "."
+    if isinstance(datos, dict) and "programado_para" in datos:
+        cuando = _fechas(str(datos["programado_para"]))
+        return "Recordatorio guardado" + (f" para {cuando}." if cuando else ".")
+    if isinstance(datos, list):
+        return f"Hecho: {_plural(len(datos), 'elemento', 'elementos')}."
+    return "Hecho."
 
 
 # Frases con las que Heimdall cierra una propuesta que espera «sí» o «no».
@@ -162,6 +226,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Confirma la operación propuesta. Solo si la persona usuaria ya dijo que sí.",
     )
+    parser.add_argument(
+        "--solo-resumen",
+        action="store_true",
+        help="Devuelve un resumen sin datos personales en lugar del resultado completo.",
+    )
     argumentos = parser.parse_args(argv)
     if not argumentos.usuario_id:
         parser.error("falta --usuario-id (o la variable HEIMDALL_USUARIO_ID)")
@@ -171,6 +240,7 @@ def main(argv: list[str] | None = None) -> int:
         database=argumentos.database,
         confirmar=argumentos.confirmar,
         titulo=argumentos.titulo,
+        solo_resumen=argumentos.solo_resumen,
     )
     print(json.dumps(resultado, ensure_ascii=False, default=str))
     return 0

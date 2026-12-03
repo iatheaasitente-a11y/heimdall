@@ -155,3 +155,61 @@ def test_cli_exige_usuario(monkeypatch, capsys):
 
     assert salida.value.code == 2
     assert "HEIMDALL_USUARIO_ID" in capsys.readouterr().err
+
+
+def test_solo_resumen_no_incluye_titulos_ni_identificadores(base):
+    _tarea(base, "recuérdame llamar a mamá mañana a las 10", confirmar=True)
+
+    agenda = _tarea(base, "¿qué tengo mañana?", solo_resumen=True)
+
+    assert "resultado" not in agenda
+    assert agenda["resumen"] == "2026-11-13: 0 eventos, 1 recordatorio, 0 hábitos pendientes."
+    texto = json.dumps(agenda, ensure_ascii=False)
+    assert "mamá" not in texto.replace(agenda["tarea"], "")
+    assert str(base[1]) not in texto
+
+
+def test_solo_resumen_de_una_propuesta_solo_lleva_la_fecha(base):
+    resultado = _tarea(base, "recuérdame llamar a mamá mañana a las 10", solo_resumen=True)
+
+    assert resultado["necesita_confirmacion"] is True
+    assert resultado["resumen"] == (
+        "Propuesta pendiente de que la persona usuaria la confirme (13/11/2026 10:00)."
+    )
+
+
+def test_solo_resumen_al_confirmar(base):
+    resultado = _tarea(
+        base, "recuérdame llamar a mamá mañana a las 10", confirmar=True, solo_resumen=True
+    )
+
+    assert resultado["confirmada"] is True
+    assert resultado["resumen"].startswith("Recordatorio guardado para 2026-11-13 10:00")
+    assert "mamá" not in resultado["resumen"]
+
+
+@pytest.mark.parametrize(
+    ("salida", "esperado"),
+    [
+        ({"ok": True, "datos": [{"nombre": "correr"}, {"nombre": "leer"}]}, "Hecho: 2 elementos."),
+        ({"ok": True, "datos": {"nombre": "correr", "id": "x"}}, "Hecho."),
+        ({"ok": True, "datos": "Texto con el nombre de alguien"}, "Hecho."),
+        ({"ok": False, "error": "No he podido interpretar la solicitud."},
+         "Heimdall no ha entendido la petición."),
+        ({"ok": False, "error": "No encuentro el hábito «correr»."},
+         "Heimdall no ha podido hacerlo (falta información o hubo un error)."),
+    ],
+)
+def test_resumir_no_copia_textos(salida, esperado):
+    assert agente.resumir(salida) == esperado
+
+
+def test_cli_solo_resumen(base, monkeypatch, capsys):
+    ruta, usuario_id = base
+    monkeypatch.setattr(agente, "crear_motor", lambda: None)
+
+    agente.main(["--usuario-id", str(usuario_id), "--database", str(ruta), "--solo-resumen",
+                 "¿qué tengo hoy?"])
+
+    salida = json.loads(capsys.readouterr().out)
+    assert "resumen" in salida and "resultado" not in salida
