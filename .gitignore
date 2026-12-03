@@ -1,21 +1,39 @@
+# Entorno de Python
 .venv/
+venv/
 __pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Editores y sistema
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Secretos: nunca en el repo (van en variables de entorno)
 .env
 .env.*
 !.env.example
-.pytest_cache/
-.vscode/
+*.key
+*.pem
+secrets*
+
+# Datos personales: la base de datos vive solo en la máquina de Heimdall
+data/
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+*.sqlite3-*
+
+# Ejecución local
 *.log
 *.wav
 *.oga
 tmp/
-
-# Bases de datos locales
-data/*.sqlite*
-data/*.db*
-
-# Datos y ejecución local
-heimdall.db
-heimdall.db-journal
 arrancar_telegram.py
-

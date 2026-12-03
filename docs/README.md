@@ -25,10 +25,10 @@ lenguaje interpreta y explica; Python calcula; SQLite conserva los datos.
   [Usar Heimdall como agente](#usar-heimdall-como-agente).
 - Ollama puede estar en esta máquina o en otra de la red de casa / Tailscale
   (`HEIMDALL_OLLAMA_URL`). Si no responde, Heimdall sigue con sus reglas.
-- Telegram: el conector está hecho; el script que lo arranca
-  (`arrancar_telegram.py`) es local y no está en el repo.
+- Telegram: `python -m app.bot_telegram` (o `arrancar_heimdall.ps1` en
+  Windows). El token y los IDs van en variables de entorno, nunca en el repo.
 - NBA: solo hay una fuente falsa (`app/domain/nba/falsa.py`).
-- Última suite completa: 888 tests aprobados.
+- Última suite completa: 903 tests aprobados.
 
 ## Ejecutar
 ```bash
@@ -50,8 +50,10 @@ guardan claves ni datos personales en el repo; la base de datos vive en
 | `HEIMDALL_OLLAMA_URL` | Dirección de Ollama. Solo `localhost` o IPs privadas / Tailscale | `http://127.0.0.1:11434` |
 | `HEIMDALL_MODELO_TEXTO` | Modelo de texto de Ollama | `qwen3:4b` |
 | `HEIMDALL_LLM_TIMEOUT` | Segundos máximos por consulta a Ollama | `10` |
-| `HEIMDALL_USUARIO_ID` | Usuario del modo agente | — |
-| `HEIMDALL_DATABASE` | Base SQLite del modo agente | `data/heimdall.sqlite3` |
+| `HEIMDALL_USUARIO_ID` | Usuario del modo agente y de Telegram | — |
+| `HEIMDALL_DATABASE` | Base SQLite (modo agente y Telegram) | `data/heimdall.sqlite3` |
+| `TELEGRAM_BOT_TOKEN` | Token del bot de Telegram | — |
+| `TELEGRAM_CHAT_ID` | ID numérico de tu chat (o varios, separados por comas) | — |
 
 ## Usar Heimdall como agente
 
@@ -76,4 +78,17 @@ Desde Python: `from app.agente import ejecutar_tarea`.
 
 Para crear el usuario la primera vez: `python -m app.chatbot --nombre "Tu nombre"`
 imprime su UUID.
+
+## Telegram
+
+En la máquina de Heimdall (Madre), con las variables de arriba definidas:
+
+```bash
+python -m app.bot_telegram
+```
+
+En Windows, `arrancar_heimdall.ps1` comprueba las variables, precarga
+`qwen3:4b` en Ollama y arranca el bot. El primer mensaje te pedirá tu zona
+horaria (por ejemplo `Europe/Madrid`). Los recordatorios llegan por Telegram
+cuando toca.
 
