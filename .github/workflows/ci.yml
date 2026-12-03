@@ -17,3 +17,16 @@ jobs:
           python-version: '3.13'
       - run: python -m pip install -r requirements-dev.txt
       - run: python -m pytest -q
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Construir la imagen
+        run: docker build -t heimdall:ci .
+      - name: Probar el modo agente dentro del contenedor
+        run: |
+          docker volume create heimdall-ci
+          UUID=$(docker run --rm -v heimdall-ci:/app/data heimdall:ci sh -c 'echo /salir | python -m app.chatbot --database "$HEIMDALL_DATABASE" --nombre CI' | grep -oE '[0-9a-f]{8}-[0-9a-f-]{27}' | head -1)
+          test -n "$UUID"
+          docker run --rm -v heimdall-ci:/app/data heimdall:ci python -m app.agente --usuario-id "$UUID" --solo-resumen "¿qué tengo hoy?" | tee salida.json
+          grep -q '"ok": true' salida.json

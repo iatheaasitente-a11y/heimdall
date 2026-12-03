@@ -228,6 +228,8 @@ class MotorOllama(MotorLLM):
 
 URL_OLLAMA_POR_DEFECTO = "http://127.0.0.1:11434"
 
+_NOMBRES_LOCALES = {"localhost", "host.docker.internal"}
+
 # Espacio de direcciones compartido (RFC 6598) que usa Tailscale: 100.64.0.0/10.
 _RED_TAILSCALE = ipaddress.ip_network("100.64.0.0/10")
 
@@ -242,15 +244,17 @@ def _normalizar_url(url: str) -> str:
 
 
 def _host_permitido(host: str) -> bool:
-    """Acepta ``localhost`` e IPs de loopback, red privada o Tailscale.
+    """Acepta ``localhost``, ``host.docker.internal`` e IPs de loopback, red privada o Tailscale.
 
-    Los nombres DNS (salvo ``localhost``) se rechazan: podrían resolver a una
-    máquina de Internet y los mensajes del usuario saldrían de casa.
+    Los demás nombres DNS se rechazan: podrían resolver a una máquina de
+    Internet y los mensajes del usuario saldrían de casa.
+    ``host.docker.internal`` es el nombre que Docker da a la propia máquina
+    anfitriona (donde corre Ollama cuando Heimdall va en un contenedor).
 
     Raises:
-        ValueError: Si el host no es ``localhost`` ni una IP.
+        ValueError: Si el host no es uno de esos nombres ni una IP.
     """
-    if host.lower().rstrip(".") == "localhost":
+    if host.lower().rstrip(".") in _NOMBRES_LOCALES:
         return True
     ip = ipaddress.ip_address(host)
     if ip.is_loopback:
