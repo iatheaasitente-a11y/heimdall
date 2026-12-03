@@ -327,3 +327,29 @@ def test_resumen_respeta_hoy_manana_y_pasado_manana(entorno, texto, dia):
 
     assert resultado["ok"] is True
     assert resultado["datos"]["dia"] == dia
+
+
+@pytest.mark.parametrize(
+    ("texto", "nombres"),
+    [
+        ("lista mis hábitos", ["Leer"]),
+        ("¿Qué hábitos tengo?", ["Leer"]),
+        ("mis objetivos", ["Correr 10 km"]),
+        ("¿Cuáles son mis objetivos?", ["Correr 10 km"]),
+    ],
+)
+def test_lista_habitos_y_objetivos(entorno, texto, nombres):
+    aplicacion, usuario, _motor = entorno
+    aplicacion.herramientas.obtener("habitos_crear").ejecutar(usuario.id, {"nombre": "Leer"})
+    aplicacion.herramientas.obtener("objetivos_crear").ejecutar(usuario.id, {"nombre": "Correr 10 km"})
+
+    resultado = procesar(entorno, texto)
+
+    assert resultado["ok"] is True
+    assert [elemento["nombre"] for elemento in resultado["datos"]] == nombres
+
+
+def test_racha_de_un_habito_no_se_confunde_con_la_lista(entorno):
+    resultado = procesar(entorno, "¿cuál es mi racha de hábitos de leer?")
+
+    assert not (resultado.get("ok") and isinstance(resultado.get("datos"), list))
