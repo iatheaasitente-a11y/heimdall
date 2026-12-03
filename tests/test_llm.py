@@ -327,6 +327,7 @@ def test_ollama_rechaza_esquemas_y_hosts_no_locales(url):
         "http://100.101.102.103:11434/api/chat",
         "http://192.168.1.20:11434/api/chat",
         "http://[fd7a:115c:a1e0::1]:11434/api/chat",
+        "http://host.docker.internal:11434/api/chat",
     ],
 )
 def test_ollama_acepta_hosts_locales_y_privados(url):
@@ -342,6 +343,7 @@ def test_ollama_acepta_hosts_locales_y_privados(url):
         "http://0.0.0.0:11434/api/chat",
         "http://169.254.10.10:11434/api/chat",
         "http://madre:11434/api/chat",
+        "http://docker.internal.example.com:11434/api/chat",
         "http://100.101.102.103:11434/api/generate",
     ],
 )

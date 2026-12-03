@@ -98,3 +98,24 @@ En Windows, `arrancar_heimdall.ps1` comprueba las variables, precarga
 horaria (por ejemplo `Europe/Madrid`). Los recordatorios llegan por Telegram
 cuando toca.
 
+## Docker
+
+En Madre (win1), con Docker Desktop instalado y Ollama funcionando en la propia máquina:
+
+```bash
+cp .env.example .env        # rellena TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID y HEIMDALL_USUARIO_ID
+docker compose build
+docker compose run --rm heimdall sh -c 'echo /salir | python -m app.chatbot --database "$HEIMDALL_DATABASE" --nombre "Tu nombre"'
+#   ↑ solo la primera vez: imprime el UUID que va en HEIMDALL_USUARIO_ID
+docker compose up -d        # arranca el bot de Telegram
+docker compose logs -f heimdall
+docker compose run --rm heimdall python -m app.agente --solo-resumen "¿qué tengo mañana?"
+```
+
+- La base de datos vive en el volumen de Docker `heimdall-datos`, no en una carpeta: así el
+  contenedor (que no corre como administrador) puede escribirla. Copia de seguridad:
+  `docker compose cp heimdall:/app/data/heimdall.sqlite3 ./copia.sqlite3`.
+- Ollama queda fuera del contenedor; Heimdall lo llama en `http://host.docker.internal:11434`
+  (el único nombre, junto a `localhost`, que acepta además de IPs privadas).
+- Los secretos solo están en `.env` (en `.gitignore`) y nunca entran en la imagen (`.dockerignore`).
+

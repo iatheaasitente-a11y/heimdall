@@ -1,0 +1,32 @@
+# Heimdall en Madre (win1). Uso:
+#   1. Copia .env.example a .env y rellena TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID y HEIMDALL_USUARIO_ID.
+#      (.env está en .gitignore: nunca se sube.)
+#   2. docker compose up -d --build        # arranca el bot de Telegram
+#   3. docker compose logs -f heimdall     # ver qué hace
+# Crear tu usuario la primera vez (imprime el UUID para HEIMDALL_USUARIO_ID):
+#   docker compose run --rm heimdall sh -c 'echo /salir | python -m app.chatbot --database "$HEIMDALL_DATABASE" --nombre "Tu nombre"'
+# Una tarea suelta en modo agente (lo que usará la oficina):
+#   docker compose run --rm heimdall python -m app.agente --solo-resumen "¿qué tengo mañana?"
+services:
+  heimdall:
+    build: .
+    image: heimdall:local
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      HEIMDALL_LLM: ${HEIMDALL_LLM:-ollama}
+      # Ollama corre en la propia máquina (fuera del contenedor).
+      HEIMDALL_OLLAMA_URL: ${HEIMDALL_OLLAMA_URL:-http://host.docker.internal:11434}
+      HEIMDALL_MODELO_TEXTO: ${HEIMDALL_MODELO_TEXTO:-qwen3:4b}
+      HEIMDALL_LLM_TIMEOUT: ${HEIMDALL_LLM_TIMEOUT:-120}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # en Linux; Docker Desktop (Windows) ya lo trae
+    volumes:
+      # Volumen de Docker (no una carpeta): conserva los permisos del usuario sin privilegios del contenedor.
+      # Copia de seguridad: docker compose cp heimdall:/app/data/heimdall.sqlite3 ./copia.sqlite3
+      - heimdall-datos:/app/data
+
+volumes:
+  heimdall-datos:
