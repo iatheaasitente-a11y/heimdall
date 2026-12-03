@@ -52,6 +52,7 @@ sin ejecutar código. Cada fallo indica archivo y línea.
 | `llm` | solo `llm` | No |
 | `agents` | `domain.message`, `domain.lenguaje_fechas`, `llm`, `tools`, `agents` | Sí |
 | `chatbot` | `composicion`, `database`, `domain.message`, `llm.configuracion`, `llm.ollama` | No |
+| `agente` | `chatbot`, `composicion`, `database`, `llm.configuracion`, `llm.interfaz`, `llm.ollama`, `services.errores` | No |
 | `telegram` | `agents.router`, `domain.message`, `domain.relations`, `services`, `telegram` | No |
 
 - `sqlite3` solo se usa en `database` y `repositories`.
@@ -63,6 +64,13 @@ sin ejecutar código. Cada fallo indica archivo y línea.
   una línea JSON por respuesta y termina: así lo usa `aithea-oficina` como
   agente secretario. Las confirmaciones pendientes viven en memoria, por eso el
   «sí» va en la misma llamada (`--mensaje "..." --mensaje sí`).
+- `app/agente.py` es el modo agente para la oficina (`aithea`):
+  `python -m app.agente --usuario-id X "tarea"` imprime un solo JSON con
+  `ok`, `tarea`, `motor`, `necesita_confirmacion`, `confirmada` y `resultado`.
+  Si la tarea propone un cambio, no lo ejecuta: devuelve
+  `necesita_confirmacion: true`. Cuando la persona usuaria dice que sí, la
+  oficina repite la tarea con `--confirmar`. Comprueba antes que Ollama
+  responde (`/api/version`, 2 s) y, si no, trabaja solo con reglas.
 - `app/telegram/` usa un mapeo inyectado de `chat_id` a `usuario_id`; solo su
   configuración lee `TELEGRAM_BOT_TOKEN` y `TELEGRAM_CHAT_ID`. No crea usuarios,
   no usa webhook y comparte el router y las conversaciones con el teclado.
@@ -99,7 +107,12 @@ inyectado asigna modelos explícitos a TEXTO, ENRUTADOR, VISION, OCR y VOZ; sin
 configuración, cada rol queda apagado. Las variables son
 `HEIMDALL_MODELO_TEXTO`, `HEIMDALL_MODELO_ENRUTADOR`,
 `HEIMDALL_MODELO_VISION`, `HEIMDALL_MODELO_OCR` y `HEIMDALL_MODELO_VOZ`.
-Ollama usa `urllib`, timeouts por rol y ningún reintento; el motor nube sigue
+Ollama usa `urllib`, timeouts por rol y ningún reintento. Con
+`HEIMDALL_LLM=ollama` el modelo de texto por defecto es `qwen3:4b` y la
+dirección sale de `HEIMDALL_OLLAMA_URL` (por defecto `127.0.0.1:11434`). Solo
+se aceptan `localhost` e IPs de loopback, red privada o Tailscale
+(`100.64.0.0/10`); los nombres DNS se rechazan para que los mensajes no salgan
+de casa; el motor nube sigue
 siendo un esqueleto sin credenciales ni red y no hay fallback silencioso.
 
 El planificador usa un lock compartido dentro del proceso. Antes de cambiar de
@@ -129,7 +142,7 @@ iguales. No se modifican ni eliminan mensajes y no se añade una tabla de estado
 Los motores de VISION y OCR aceptan rutas locales a imágenes JPEG o PNG.
 `app/llm/vision.py` aplica los límites de tamaño y dimensiones aprobados,
 rechaza enlaces simbólicos y comprueba el tamaño antes de leer. El planificador
-pasa los bytes ya validados al motor y evita releer el archivo. Ollama solo
+pasa los bytes ya validados al motor y evita releer el archivo. Visión solo
 admite endpoints HTTP(S) locales. La imagen se envía como entrada multimodal.
 El contrato de salida sigue siendo intención, campos y confianza; los tests
 usan motores falsos y no requieren Ollama.

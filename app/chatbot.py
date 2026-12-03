@@ -43,13 +43,88 @@ def _conversacion(aplicacion, usuario_id: UUID, argumentos: argparse.Namespace):
         return aplicacion.conversaciones.iniciar_conversacion(
             usuario_id, argumentos.titulo or "Conversación de terminal"
         )
-    titulo = argumentos.titulo or "Mensajes sueltos"
+    return continuar_conversacion(
+        aplicacion, usuario_id, argumentos.titulo or "Mensajes sueltos"
+    )
+
+
+def continuar_conversacion(aplicacion, usuario_id: UUID, titulo: str):
+    """Devuelve la última conversación activa con ese título o crea una."""
     for conversacion in aplicacion.conversaciones.listar_conversaciones(
         usuario_id, solo_activas=True
     ):
         if conversacion.titulo == titulo:
             return conversacion
     return aplicacion.conversaciones.iniciar_conversacion(usuario_id, titulo)
+
+
+def procesar_turno(
+    aplicacion,
+    conexion,
+    usuario_id: UUID,
+    conversacion_id: UUID,
+    texto: str,
+) -> tuple[dict[str, object], bool]:
+    """Guarda el mensaje, lo procesa y guarda la respuesta en una transacción.
+
+    Devuelve la salida del turno y si la respuesta quedó guardada. Un fallo
+    interno no se propaga: se revierte el turno y se devuelve un error genérico.
+    """
+    aplicacion.conversaciones.agregar_mensaje(
+        usuario_id,
+        conversacion_id,
+        RolMensaje.USUARIO,
+        texto,
+    )
+    conexion.commit()
+    try:
+        conexion.execute("BEGIN IMMEDIATE")
+        historial = aplicacion.conversaciones.historial_para_modelo(
+            usuario_id,
+            conversacion_id,
+        )
+        resultado = aplicacion.router.procesar(
+            usuario_id,
+            conversacion_id,
+            texto,
+            historial,
+        )
+        salida = resultado or {
+            "ok": False,
+            "error": "No he podido interpretar la solicitud.",
+        }
+        aplicacion.conversaciones.agregar_mensaje(
+            usuario_id,
+            conversacion_id,
+            RolMensaje.ASISTENTE,
+            json.dumps(salida, ensure_ascii=False),
+            {"resultado": salida},
+        )
+        conexion.commit()
+        return salida, True
+    except (sqlite3.Error, OSError, TypeError):
+        try:
+            conexion.rollback()
+        except (sqlite3.Error, OSError):
+            _REGISTRO.exception("No se pudo revertir la transacción del turno.")
+        _REGISTRO.exception("Fallo inesperado al procesar un turno.")
+    salida = {
+        "ok": False,
+        "error": "No se pudo completar la solicitud por un error interno.",
+    }
+    try:
+        aplicacion.conversaciones.agregar_mensaje(
+            usuario_id,
+            conversacion_id,
+            RolMensaje.ASISTENTE,
+            json.dumps(salida, ensure_ascii=False),
+            {"resultado": salida},
+        )
+        conexion.commit()
+    except (sqlite3.Error, OSError, TypeError):
+        _REGISTRO.exception("No se pudo guardar la respuesta del turno.")
+        return salida, False
+    return salida, True
 
 
 def main() -> None:
@@ -121,69 +196,17 @@ def main() -> None:
                 break
             if not texto:
                 continue
-            aplicacion.conversaciones.agregar_mensaje(
-                usuario_id,
-                conversacion.id,
-                RolMensaje.USUARIO,
-                texto,
+            salida, guardada = procesar_turno(
+                aplicacion, conexion, usuario_id, conversacion.id, texto
             )
-            conexion.commit()
-            try:
-                conexion.execute("BEGIN IMMEDIATE")
-                historial = aplicacion.conversaciones.historial_para_modelo(
-                    usuario_id,
-                    conversacion.id,
+            print(json.dumps(salida, ensure_ascii=False))
+            if not guardada:
+                print(
+                    "Aviso: el mensaje del usuario quedó guardado, "
+                    "pero no se pudo guardar la respuesta.",
+                    file=sys.stderr,
                 )
-                resultado = aplicacion.router.procesar(
-                    usuario_id,
-                    conversacion.id,
-                    texto,
-                    historial,
-                )
-                salida = resultado or {
-                    "ok": False,
-                    "error": "No he podido interpretar la solicitud.",
-                }
-                respuesta = json.dumps(salida, ensure_ascii=False)
-                aplicacion.conversaciones.agregar_mensaje(
-                    usuario_id,
-                    conversacion.id,
-                    RolMensaje.ASISTENTE,
-                    respuesta,
-                    {"resultado": salida},
-                )
-                conexion.commit()
-            except (sqlite3.Error, OSError, TypeError):
-                try:
-                    conexion.rollback()
-                except (sqlite3.Error, OSError):
-                    _REGISTRO.exception("No se pudo revertir la transacción del turno.")
-                _REGISTRO.exception("Fallo inesperado al procesar un turno.")
-                salida = {
-                    "ok": False,
-                    "error": "No se pudo completar la solicitud por un error interno.",
-                }
-                respuesta = json.dumps(salida, ensure_ascii=False)
-                print(respuesta)
-                try:
-                    aplicacion.conversaciones.agregar_mensaje(
-                        usuario_id,
-                        conversacion.id,
-                        RolMensaje.ASISTENTE,
-                        respuesta,
-                        {"resultado": salida},
-                    )
-                    conexion.commit()
-                except (sqlite3.Error, OSError, TypeError):
-                    _REGISTRO.exception("No se pudo guardar la respuesta del turno.")
-                    print(
-                        "Aviso: el mensaje del usuario quedó guardado, "
-                        "pero no se pudo guardar la respuesta.",
-                        file=sys.stderr,
-                    )
-                    break
-            else:
-                print(respuesta)
+                break
 
 
 if __name__ == "__main__":
