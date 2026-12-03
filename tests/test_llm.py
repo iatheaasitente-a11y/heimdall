@@ -274,11 +274,34 @@ def test_configuracion_selecciona_ollama_o_nube(monkeypatch):
     assert isinstance(crear_motor(), MotorNube)
 
 
-def test_configuracion_rechaza_ollama_sin_modelo_de_texto(monkeypatch):
+def test_configuracion_ollama_sin_modelo_usa_qwen3_4b(monkeypatch):
     monkeypatch.setenv("HEIMDALL_LLM", "ollama")
     monkeypatch.delenv("HEIMDALL_MODELO_TEXTO", raising=False)
+    monkeypatch.delenv("HEIMDALL_OLLAMA_URL", raising=False)
 
-    with pytest.raises(ValueError, match="HEIMDALL_MODELO_TEXTO"):
+    motor = crear_motor()
+
+    assert isinstance(motor, MotorOllama)
+    assert motor.modelo == "qwen3:4b"
+    assert motor._url == "http://127.0.0.1:11434/api/chat"
+
+
+def test_configuracion_ollama_lee_la_url_del_entorno(monkeypatch):
+    monkeypatch.setenv("HEIMDALL_LLM", "ollama")
+    monkeypatch.setenv("HEIMDALL_MODELO_TEXTO", "gemma3:4b")
+    monkeypatch.setenv("HEIMDALL_OLLAMA_URL", "http://100.101.102.103:11434")
+
+    motor = crear_motor()
+
+    assert motor.modelo == "gemma3:4b"
+    assert motor._url == "http://100.101.102.103:11434/api/chat"
+
+
+def test_configuracion_ollama_rechaza_una_url_publica(monkeypatch):
+    monkeypatch.setenv("HEIMDALL_LLM", "ollama")
+    monkeypatch.setenv("HEIMDALL_OLLAMA_URL", "http://8.8.8.8:11434")
+
+    with pytest.raises(ValueError, match="host local"):
         crear_motor()
 
 
@@ -301,12 +324,83 @@ def test_ollama_rechaza_esquemas_y_hosts_no_locales(url):
         "http://localhost:11434/api/chat",
         "https://127.0.0.1:11434/api/chat",
         "http://[::1]:11434/api/chat",
+        "http://100.101.102.103:11434/api/chat",
+        "http://192.168.1.20:11434/api/chat",
+        "http://[fd7a:115c:a1e0::1]:11434/api/chat",
     ],
 )
-def test_ollama_acepta_hosts_locales(url):
+def test_ollama_acepta_hosts_locales_y_privados(url):
     motor = MotorOllama(url=url, modelo=MODELO_PRUEBA)
 
     assert motor._url == url
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://8.8.8.8:11434/api/chat",
+        "http://0.0.0.0:11434/api/chat",
+        "http://169.254.10.10:11434/api/chat",
+        "http://madre:11434/api/chat",
+        "http://100.101.102.103:11434/api/generate",
+    ],
+)
+def test_ollama_rechaza_ips_publicas_nombres_y_rutas_ajenas(url):
+    with pytest.raises(ValueError):
+        MotorOllama(url=url, modelo=MODELO_PRUEBA)
+
+
+@pytest.mark.parametrize(
+    ("base", "esperada"),
+    [
+        ("http://100.101.102.103:11434", "http://100.101.102.103:11434/api/chat"),
+        ("http://100.101.102.103:11434/", "http://100.101.102.103:11434/api/chat"),
+        ("http://127.0.0.1:11434/api/chat", "http://127.0.0.1:11434/api/chat"),
+    ],
+)
+def test_ollama_completa_la_direccion_base(base, esperada):
+    assert MotorOllama(url=base, modelo=MODELO_PRUEBA)._url == esperada
+
+
+def test_ollama_sin_url_usa_la_variable_de_entorno(monkeypatch):
+    monkeypatch.setenv("HEIMDALL_OLLAMA_URL", "http://100.101.102.103:11434")
+
+    motor = MotorOllama(modelo=MODELO_PRUEBA)
+
+    assert motor._url == "http://100.101.102.103:11434/api/chat"
+
+
+def test_ollama_disponible_consulta_la_version(monkeypatch):
+    llamadas = []
+
+    class Respuesta:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def read(self):
+            return b'{"version": "0.12.0"}'
+
+    def abrir(solicitud, timeout):
+        llamadas.append((solicitud.full_url, timeout))
+        return Respuesta()
+
+    monkeypatch.setattr("app.llm.ollama.urlopen", abrir)
+    motor = MotorOllama(url="http://100.101.102.103:11434", modelo=MODELO_PRUEBA)
+
+    assert motor.disponible(timeout=1.5) is True
+    assert llamadas == [("http://100.101.102.103:11434/api/version", 1.5)]
+
+
+def test_ollama_no_disponible_si_no_responde(monkeypatch):
+    def abrir(_solicitud, timeout):
+        raise OSError("conexión rechazada")
+
+    monkeypatch.setattr("app.llm.ollama.urlopen", abrir)
+
+    assert MotorOllama(modelo=MODELO_PRUEBA).disponible() is False
 
 
 def test_catalogo_desde_entorno_apaga_todos_los_roles_por_defecto(monkeypatch):

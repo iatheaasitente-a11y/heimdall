@@ -12,19 +12,27 @@ from app.llm.interfaz import ErrorRespuestaLLM, MotorLLM, RespuestaEstructurada
 
 
 class MotorOllama(MotorLLM):
-    """Interpreta mensajes usando Ollama en la máquina local."""
+    """Interpreta mensajes usando Ollama en esta máquina o en la red de casa."""
 
     def __init__(
         self,
-        url: str = "http://127.0.0.1:11434/api/chat",
+        url: str | None = None,
         modelo: str | None = None,
         timeout: float | None = None,
     ) -> None:
         """Configura endpoint, modelo explícito y tiempo máximo por solicitud.
 
+        Sin ``url`` se usa ``HEIMDALL_OLLAMA_URL`` o, si no existe,
+        ``http://127.0.0.1:11434``. Se admite la dirección base
+        (``http://100.88.0.1:11434``) o el endpoint completo (``.../api/chat``).
+
         Raises:
-            ValueError: Si falta el modelo o un timeout no es positivo y finito.
+            ValueError: Si falta el modelo, la URL no es local o privada, o un
+                timeout no es positivo y finito.
         """
+        if url is None:
+            url = os.getenv("HEIMDALL_OLLAMA_URL", "").strip() or URL_OLLAMA_POR_DEFECTO
+        url = _normalizar_url(url)
         if not isinstance(modelo, str) or not modelo.strip():
             raise ValueError("Se debe indicar explícitamente el nombre del modelo.")
         if timeout is None:
@@ -39,24 +47,46 @@ class MotorOllama(MotorLLM):
             partes = urlsplit(url)
             host = partes.hostname
             _ = partes.port
-            es_local = host is not None and (
-                host.lower().rstrip(".") == "localhost"
-                or ipaddress.ip_address(host).is_loopback
-            )
+            es_local = host is not None and _host_permitido(host)
         except ValueError as error:
-            raise ValueError("La URL de Ollama debe usar un host local válido.") from error
+            raise ValueError(
+                "La URL de Ollama debe usar un host local válido o una IP privada."
+            ) from error
         if (
             partes.scheme not in {"http", "https"}
             or not es_local
             or partes.username is not None
             or partes.password is not None
         ):
-            raise ValueError("La URL de Ollama debe usar HTTP(S) y un host local.")
+            raise ValueError(
+                "La URL de Ollama debe usar HTTP(S) y un host local o una IP "
+                "privada (red de casa o Tailscale)."
+            )
         if not partes.path.endswith("/api/chat"):
             raise ValueError("La URL de Ollama debe terminar en /api/chat.")
         self._url = url
         self._modelo = modelo.strip()
         self._timeout = timeout
+
+    @property
+    def modelo(self) -> str:
+        """Nombre del modelo configurado."""
+        return self._modelo
+
+    def disponible(self, timeout: float = 2.0) -> bool:
+        """Indica si Ollama responde en ``/api/version``, sin lanzar errores de red.
+
+        Raises:
+            ValueError: Si el timeout no es positivo y finito.
+        """
+        _validar_timeout(timeout)
+        solicitud = Request(self._endpoint("version"), method="GET")
+        try:
+            with urlopen(solicitud, timeout=timeout) as response:
+                response.read()
+        except OSError:
+            return False
+        return True
 
     def calentar(self, timeout: float | None = None) -> None:
         """Carga el modelo con una solicitud mínima antes de iniciar el chat.
@@ -188,12 +218,46 @@ class MotorOllama(MotorLLM):
             raise ErrorRespuestaLLM("Ollama devolvió una respuesta inválida.") from error
 
     def _endpoint(self, recurso: str) -> str:
-        """Construye otro endpoint de la misma instancia local de Ollama."""
+        """Construye otro endpoint de la misma instancia de Ollama."""
         partes = urlsplit(self._url)
         base = partes.path.removesuffix("/api/chat")
         return urlunsplit(
             (partes.scheme, partes.netloc, f"{base}/api/{recurso}", partes.query, "")
         )
+
+
+URL_OLLAMA_POR_DEFECTO = "http://127.0.0.1:11434"
+
+# Espacio de direcciones compartido (RFC 6598) que usa Tailscale: 100.64.0.0/10.
+_RED_TAILSCALE = ipaddress.ip_network("100.64.0.0/10")
+
+
+def _normalizar_url(url: str) -> str:
+    """Completa una dirección base de Ollama con ``/api/chat``."""
+    url = url.strip()
+    partes = urlsplit(url)
+    if partes.path.rstrip("/"):
+        return url  # ruta explícita: se valida tal cual
+    return urlunsplit((partes.scheme, partes.netloc, "/api/chat", partes.query, ""))
+
+
+def _host_permitido(host: str) -> bool:
+    """Acepta ``localhost`` e IPs de loopback, red privada o Tailscale.
+
+    Los nombres DNS (salvo ``localhost``) se rechazan: podrían resolver a una
+    máquina de Internet y los mensajes del usuario saldrían de casa.
+
+    Raises:
+        ValueError: Si el host no es ``localhost`` ni una IP.
+    """
+    if host.lower().rstrip(".") == "localhost":
+        return True
+    ip = ipaddress.ip_address(host)
+    if ip.is_loopback:
+        return True
+    if ip.version == 4 and ip in _RED_TAILSCALE:
+        return True
+    return ip.is_private and not (ip.is_unspecified or ip.is_link_local or ip.is_multicast)
 
 
 _ESQUEMA_RESPUESTA = {

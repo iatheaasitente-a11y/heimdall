@@ -13,6 +13,9 @@ from app.llm.planificador import PlanificadorModelos
 from app.llm.roles import Catalogo, RolModelo
 
 
+MODELO_TEXTO_POR_DEFECTO = "qwen3:4b"
+
+
 class ModoLLM(StrEnum):
     """Valores aceptados por la variable de entorno del motor."""
 
@@ -55,8 +58,11 @@ def crear_planificador(
 def crear_motor(modo: str | None = None) -> MotorLLM | None:
     """Crea el motor configurado; por defecto devuelve ``None``.
 
+    Con ``HEIMDALL_LLM=ollama`` usa ``HEIMDALL_MODELO_TEXTO`` o, si no está,
+    ``qwen3:4b``; la dirección sale de ``HEIMDALL_OLLAMA_URL``.
+
     Raises:
-        ValueError: Si el modo es inválido o Ollama no tiene modelo de texto.
+        ValueError: Si el modo o la URL de Ollama no son válidos.
     """
     configurado = modo if modo is not None else os.getenv("HEIMDALL_LLM", "apagado")
     try:
@@ -68,9 +74,10 @@ def crear_motor(modo: str | None = None) -> MotorLLM | None:
         return None
     if seleccionado == ModoLLM.OLLAMA:
         configuracion = crear_catalogo().obtener(RolModelo.TEXTO)
-        if configuracion is None:
-            raise ValueError(
-                "HEIMDALL_LLM=ollama requiere HEIMDALL_MODELO_TEXTO."
-            )
-        return MotorOllama(modelo=configuracion.nombre)
+        nombre = (
+            configuracion.nombre
+            if configuracion is not None
+            else MODELO_TEXTO_POR_DEFECTO
+        )
+        return MotorOllama(modelo=nombre)
     return MotorNube()

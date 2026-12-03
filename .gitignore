@@ -14,7 +14,7 @@ tmp/
 data/*.sqlite*
 data/*.db*
 
-# Datos y ejecución local
+# Datos y ejecuciÃ³n local
 heimdall.db
 heimdall.db-journal
 arrancar_telegram.py
