@@ -245,3 +245,62 @@ def test_planificador_valida_antes_de_crear_motor(tmp_path):
         )
 
     assert not creada
+
+
+def test_rechaza_enlaces_simbolicos(tmp_path):
+    real = _guardar(tmp_path, _png())
+    enlace = tmp_path / "enlace.png"
+    enlace.symlink_to(real)
+
+    with pytest.raises(ErrorImagen, match="enlaces simbólicos"):
+        validar_imagen(enlace)
+
+
+def test_rechaza_archivo_vacio_y_formato_desconocido(tmp_path):
+    with pytest.raises(ErrorImagen, match="vacía"):
+        validar_imagen(_guardar(tmp_path, b"", "vacia.png"))
+    with pytest.raises(ErrorImagen, match="JPEG o PNG"):
+        validar_imagen(b"GIF89a-no-admitido")
+
+
+def test_rechaza_imagen_demasiado_grande_en_disco(tmp_path):
+    ruta = _guardar(tmp_path, b"\x00" * (5 * 1024 * 1024 + 1), "grande.png")
+
+    with pytest.raises(ErrorImagen, match="5 MB"):
+        validar_imagen(ruta)
+
+
+def test_rechaza_dimensiones_fuera_de_limite():
+    with pytest.raises(ErrorImagen, match="4096"):
+        validar_imagen(_png(ancho=4097, alto=1))
+    with pytest.raises(ErrorImagen, match="4096"):
+        validar_imagen(_jpeg(ancho=1, alto=4097))
+
+
+def test_rechaza_png_corrupto():
+    png = _png()
+    with pytest.raises(ErrorImagen, match="incompleto"):
+        validar_imagen(png[:20])
+    with pytest.raises(ErrorImagen, match="IHDR"):
+        validar_imagen(png[:12] + b"XXXX" + png[16:])
+    with pytest.raises(ErrorImagen, match="suma de comprobación"):
+        validar_imagen(png[:29] + b"\x00\x00\x00\x00" + png[33:])
+    with pytest.raises(ErrorImagen, match="incompleto"):
+        validar_imagen(png[:-12])
+
+
+def test_rechaza_jpeg_sin_dimensiones_o_sin_final():
+    jpeg = _jpeg()
+    with pytest.raises(ErrorImagen, match="dimensiones"):
+        validar_imagen(b"\xff\xd8\xff\xd9")
+    with pytest.raises(ErrorImagen, match="incompleto"):
+        validar_imagen(jpeg[:-2])
+
+
+def test_motor_falso_sin_respuestas_falla_con_error_claro():
+    motor = MotorVisionFalso([])
+
+    with pytest.raises(RuntimeError, match="no tiene respuestas configuradas"):
+        motor.interpretar_imagen(_png(), "describe")
+
+    assert motor.instrucciones == ["describe"]
