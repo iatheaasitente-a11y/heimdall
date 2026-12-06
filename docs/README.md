@@ -16,6 +16,7 @@ lenguaje interpreta y explica; Python calcula; SQLite conserva los datos.
 | [historico/base-de-datos.md](historico/base-de-datos.md) | Tablas SQLite y formatos |
 | [historico/servicios.md](historico/servicios.md) | Casos de uso y errores |
 | [historico/pruebas.md](historico/pruebas.md) | Tests y convenciones |
+| [auditoria/claude-2026-12-06.md](auditoria/claude-2026-12-06.md) | Auditoría de código del 6 dic 2026 |
 | [historico/](historico/) | Planes, auditorías y registros antiguos |
 
 ## Estado (3 dic 2026)
