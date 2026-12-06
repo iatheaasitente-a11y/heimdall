@@ -9,7 +9,7 @@ function ConvertTo-MarkdownCell([string]$Valor) {
     return $sinSaltos.Replace("\", "\\").Replace("|", "\|")
 }
 
-$archivo = Join-Path $PSScriptRoot "..\docs\registro.md"
+$archivo = Join-Path $PSScriptRoot "..\docs\historico\registro.md"
 $fecha = Get-Date -Format "yyyy-MM-dd"
 $Tipo = ConvertTo-MarkdownCell $Tipo
 $Texto = ConvertTo-MarkdownCell $Texto
@@ -19,7 +19,7 @@ $lineas = [System.Collections.Generic.List[string]](Get-Content $archivo -Encodi
 $indiceCabecera = $lineas.FindIndex({ param($l) $l -match "^\|\s*Fecha\s*\|" })
 $indiceSeparador = $lineas.FindIndex({ param($l) $l -match "^\|\s*:?-{3,}" })
 if ($indiceCabecera -lt 0 -or $indiceSeparador -le $indiceCabecera) {
-    throw "No se encontró la cabecera de la tabla en docs\registro.md."
+    throw "No se encontró la cabecera de la tabla en docs\historico\registro.md."
 }
 $lineas.Insert($indiceSeparador + 1, $fila)
 [System.IO.File]::WriteAllLines($archivo, $lineas, (New-Object System.Text.UTF8Encoding $false))
