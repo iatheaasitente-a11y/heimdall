@@ -270,7 +270,7 @@ def test_rechaza_imagen_demasiado_grande_en_disco(tmp_path):
         validar_imagen(ruta)
 
 
-def test_rechaza_dimensiones_fuera_de_limite():
+def test_rechaza_lados_mayores_de_4096_en_png_y_jpeg():
     with pytest.raises(ErrorImagen, match="4096"):
         validar_imagen(_png(ancho=4097, alto=1))
     with pytest.raises(ErrorImagen, match="4096"):
