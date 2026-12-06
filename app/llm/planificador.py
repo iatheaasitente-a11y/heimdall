@@ -15,7 +15,7 @@ from app.llm.roles import (
     confianza_suficiente,
     normalizar_nombre_modelo,
 )
-from app.llm.vision import ErrorImagen, MotorOllamaVision, validar_imagen
+from app.llm.vision import MotorOllamaVision, validar_imagen
 from app.llm.voz import MotorVozNoDisponible
 
 

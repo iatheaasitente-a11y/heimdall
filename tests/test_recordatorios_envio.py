@@ -1,7 +1,6 @@
 import json
 import sqlite3
 from datetime import datetime, timedelta
-from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 from app.composicion import crear_composicion

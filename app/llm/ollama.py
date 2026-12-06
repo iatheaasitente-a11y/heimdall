@@ -24,7 +24,7 @@ class MotorOllama(MotorLLM):
 
         Sin ``url`` se usa ``HEIMDALL_OLLAMA_URL`` o, si no existe,
         ``http://127.0.0.1:11434``. Se admite la dirección base
-        (``http://100.88.0.1:11434``) o el endpoint completo (``.../api/chat``).
+        (``http://<ip-privada>:11434``) o el endpoint completo (``.../api/chat``).
 
         Raises:
             ValueError: Si falta el modelo, la URL no es local o privada, o un

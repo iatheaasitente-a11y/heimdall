@@ -16,6 +16,8 @@ lenguaje interpreta y explica; Python calcula; SQLite conserva los datos.
 | [historico/base-de-datos.md](historico/base-de-datos.md) | Tablas SQLite y formatos |
 | [historico/servicios.md](historico/servicios.md) | Casos de uso y errores |
 | [historico/pruebas.md](historico/pruebas.md) | Tests y convenciones |
+| [auditoria/claude-2026-12-06.md](auditoria/claude-2026-12-06.md) | Auditoría de código del 6 dic 2026 |
+| [auditoria/plan-2026-12-06.md](auditoria/plan-2026-12-06.md) | Plan y estado de las tareas de la auditoría |
 | [historico/](historico/) | Planes, auditorías y registros antiguos |
 
 ## Estado (3 dic 2026)
@@ -28,7 +30,7 @@ lenguaje interpreta y explica; Python calcula; SQLite conserva los datos.
 - Telegram: el conector está hecho; el script que lo arranca
   (`arrancar_telegram.py`) es local y no está en el repo.
 - NBA: solo hay una fuente falsa (`app/domain/nba/falsa.py`).
-- Última suite completa: 888 tests aprobados.
+- Última suite completa: 893 tests aprobados (Python 3.11, 3.12 y 3.13).
 
 ## Ejecutar
 ```bash
@@ -36,7 +38,7 @@ python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 pytest -q
 ```
-Requiere Python 3.11 o superior (`StrEnum`, `datetime.UTC`). Probado con 3.14.
+Requiere Python 3.11 o superior (`StrEnum`, `datetime.UTC`). Probado con 3.11, 3.12 y 3.13; el CI usa 3.12 y 3.13.
 
 ## Configuración
 
