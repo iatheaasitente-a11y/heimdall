@@ -17,6 +17,7 @@ lenguaje interpreta y explica; Python calcula; SQLite conserva los datos.
 | [historico/servicios.md](historico/servicios.md) | Casos de uso y errores |
 | [historico/pruebas.md](historico/pruebas.md) | Tests y convenciones |
 | [auditoria/claude-2026-12-06.md](auditoria/claude-2026-12-06.md) | Auditoría de código del 6 dic 2026 |
+| [auditoria/plan-2026-12-06.md](auditoria/plan-2026-12-06.md) | Plan y estado de las tareas de la auditoría |
 | [historico/](historico/) | Planes, auditorías y registros antiguos |
 
 ## Estado (3 dic 2026)
