@@ -9,6 +9,6 @@
 - [ ] Tests nuevos para lo añadido
 
 ## Documentación
-- [ ] Entrada añadida en `docs/registro.md`
+- [ ] Entrada añadida en `docs/historico/registro.md`
 - [ ] Docs afectados actualizados (`servicios.md`, `base-de-datos.md`, `hoja-de-ruta.md`...)
 - [ ] Respeta las fronteras de importación de `docs/arquitectura.md`
