@@ -1,6 +1,5 @@
 from datetime import UTC, date, datetime
 from uuid import uuid4
-from zoneinfo import ZoneInfo
 
 import pytest
 from pydantic import ValidationError
