@@ -30,7 +30,7 @@ lenguaje interpreta y explica; Python calcula; SQLite conserva los datos.
 - Telegram: `python -m app.bot_telegram` (o `arrancar_heimdall.ps1` en
   Windows). El token y los IDs van en variables de entorno, nunca en el repo.
 - NBA: solo hay una fuente falsa (`app/domain/nba/falsa.py`).
-- Última suite completa: 912 tests aprobados (Python 3.11, 3.12 y 3.13).
+- Última suite completa: 914 tests aprobados (Python 3.11, 3.12 y 3.13).
 
 ## Ejecutar
 ```bash
