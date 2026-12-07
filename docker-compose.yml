@@ -23,6 +23,15 @@ services:
       HEIMDALL_LLM_TIMEOUT: ${HEIMDALL_LLM_TIMEOUT:-120}
     extra_hosts:
       - "host.docker.internal:host-gateway"   # en Linux; Docker Desktop (Windows) ya lo trae
+    # Contención: disco de solo lectura (salvo /app/data y /tmp), sin capacidades y sin ganar privilegios.
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
     volumes:
       # Volumen de Docker (no una carpeta): conserva los permisos del usuario sin privilegios del contenedor.
       # Copia de seguridad: docker compose cp heimdall:/app/data/heimdall.sqlite3 ./copia.sqlite3

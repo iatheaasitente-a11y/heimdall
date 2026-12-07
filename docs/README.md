@@ -120,4 +120,8 @@ docker compose run --rm heimdall python -m app.agente --solo-resumen "¿qué ten
 - Ollama queda fuera del contenedor; Heimdall lo llama en `http://host.docker.internal:11434`
   (el único nombre, junto a `localhost`, que acepta además de IPs privadas).
 - Los secretos solo están en `.env` (en `.gitignore`) y nunca entran en la imagen (`.dockerignore`).
+- Caja cerrada: usuario `heimdall` sin privilegios, disco de solo lectura (solo se escribe en
+  `/app/data` y en `/tmp`), sin capacidades (`cap_drop: ALL`) y sin poder ganar privilegios
+  (`no-new-privileges`). Sin modo privilegiado ni el socket de Docker.
+- `docker compose ps` enseña si está sano (`healthy`): el healthcheck abre la base de datos en solo lectura.
 
