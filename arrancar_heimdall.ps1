@@ -3,7 +3,7 @@
 #   setx TELEGRAM_BOT_TOKEN "<token de @BotFather>"
 #   setx TELEGRAM_CHAT_ID "<id numérico de tu chat>"
 #   setx HEIMDALL_USUARIO_ID "<uuid que imprime: python -m app.chatbot --nombre Tu-nombre>"
-# y abre una consola nueva. Opcional: HEIMDALL_LLM=ollama (usa qwen3:4b en esta máquina).
+# y abre una consola nueva. Opcional: HEIMDALL_LLM=ollama (usa qwen3:4b en esta máquina) y HEIMDALL_OLLAMA_URL si Ollama está en otra.
 Write-Host "=== Arrancando Heimdall por Telegram ===" -ForegroundColor Cyan
 
 Write-Host "[1/4] Activando entorno virtual..." -ForegroundColor Yellow
@@ -21,7 +21,9 @@ if ($faltan) {
 if (-not $env:HEIMDALL_LLM) { $env:HEIMDALL_LLM = "ollama" }
 if (-not $env:HEIMDALL_LLM_TIMEOUT) { $env:HEIMDALL_LLM_TIMEOUT = "120" }
 $modelo = if ($env:HEIMDALL_MODELO_TEXTO) { $env:HEIMDALL_MODELO_TEXTO } else { "qwen3:4b" }
-$ollamaUrl = "http://127.0.0.1:11434"
+# Dirección base de Ollama: HEIMDALL_OLLAMA_URL (admite la base o el endpoint /api/chat).
+$ollamaUrl = if ($env:HEIMDALL_OLLAMA_URL) { $env:HEIMDALL_OLLAMA_URL } else { "http://127.0.0.1:11434" }
+$ollamaUrl = ($ollamaUrl -replace "/api/chat/?$", "").TrimEnd("/")
 
 Write-Host "[3/4] Verificando Ollama y precargando $modelo..." -ForegroundColor Yellow
 try {
