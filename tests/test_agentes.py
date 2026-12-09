@@ -716,7 +716,7 @@ def test_cambio_de_tema_determinista_conserva_propuesta_y_pide_reconfirmar():
         "sí",
         _historial_confirmacion(tema, "sí"),
     )
-    ejecutado = agente.procesar(
+    agente.procesar(
         usuario_id,
         conversacion_id,
         "sí",

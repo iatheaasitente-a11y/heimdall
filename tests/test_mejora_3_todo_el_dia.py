@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from app.database.connection import crear_conexion
