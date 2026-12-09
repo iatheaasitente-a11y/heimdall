@@ -113,3 +113,51 @@ def test_confianza_invalida_se_considera_baja(confianza):
 
 def test_confianza_igual_al_umbral_es_suficiente():
     assert confianza_suficiente(0.70, 0.70) is True
+
+
+def test_normalizar_nombre_modelo_rechaza_tipo_y_vacio():
+    from app.llm.roles import normalizar_nombre_modelo
+
+    with pytest.raises(TypeError):
+        normalizar_nombre_modelo(cast(str, 5))
+    with pytest.raises(ValueError):
+        normalizar_nombre_modelo("   ")
+
+
+def test_normalizar_nombre_modelo_anade_latest_y_respeta_la_etiqueta():
+    from app.llm.roles import normalizar_nombre_modelo
+
+    assert normalizar_nombre_modelo(" qwen3 ") == "qwen3:latest"
+    assert normalizar_nombre_modelo("qwen3:4b") == "qwen3:4b"
+    assert normalizar_nombre_modelo("casa:11434/qwen3") == "casa:11434/qwen3:latest"
+
+
+def test_catalogo_rechaza_claves_invalidas_y_roles_sin_politica():
+    from app.llm.roles import Catalogo, RolModelo
+
+    with pytest.raises(TypeError):
+        Catalogo(cast(dict, {"texto": "qwen3:4b"}))
+    with pytest.raises(ValueError, match="No hay política"):
+        Catalogo({RolModelo.TEXTO: "qwen3:4b"}, politicas={})
+
+
+def test_catalogo_obtener_valida_el_rol_y_devuelve_none_si_esta_apagado():
+    from app.llm.roles import Catalogo, RolModelo
+
+    catalogo = Catalogo({RolModelo.TEXTO: "qwen3:4b"})
+
+    assert catalogo.obtener(RolModelo.TEXTO).nombre == "qwen3:4b"
+    assert catalogo.obtener(RolModelo.VISION) is None
+    with pytest.raises(TypeError):
+        catalogo.obtener(cast(RolModelo, "texto"))
+
+
+@pytest.mark.parametrize(
+    "valor,minimo,esperado",
+    [(0.9, 0.7, True), (0.7, 0.7, True), (0.5, 0.7, False), (1.2, 0.7, False),
+     (float("nan"), 0.7, False), (True, 0.7, False), ("0.9", 0.7, False), (None, 0.7, False)],
+)
+def test_confianza_suficiente(valor, minimo, esperado):
+    from app.llm.roles import confianza_suficiente
+
+    assert confianza_suficiente(valor, minimo) is esperado
