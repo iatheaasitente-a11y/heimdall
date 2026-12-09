@@ -19,3 +19,5 @@ heimdall.db
 heimdall.db-journal
 arrancar_telegram.py
 
+.coverage
+htmlcov/
