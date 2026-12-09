@@ -21,6 +21,10 @@ USER heimdall
 
 VOLUME ["/app/data"]
 
+# Sano = la base de datos se puede abrir en solo lectura (si aún no existe, también vale: primer arranque).
+HEALTHCHECK --interval=60s --timeout=10s --start-period=30s --retries=3 \
+    CMD python -c "import os, sqlite3; f = os.environ['HEIMDALL_DATABASE']; os.path.exists(f) and sqlite3.connect('file:' + f + '?mode=ro', uri=True).execute('select 1')" || exit 1
+
 # Por defecto, el bot de Telegram. Para una tarea suelta:
 #   docker compose run --rm heimdall python -m app.agente --solo-resumen "¿qué tengo mañana?"
 CMD ["python", "-m", "app.bot_telegram"]

@@ -38,3 +38,11 @@ jobs:
           test -n "$UUID"
           docker run --rm -v heimdall-ci:/app/data heimdall:ci python -m app.agente --usuario-id "$UUID" --solo-resumen "¿qué tengo hoy?" | tee salida.json
           grep -q '"ok": true' salida.json
+      - name: Contención (sin root, solo lectura, sin capacidades) y healthcheck
+        run: |
+          test "$(docker run --rm heimdall:ci id -u)" != "0"
+          docker run --rm --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges:true \
+            -v heimdall-ci:/app/data heimdall:ci python -c "import os, sqlite3; f = os.environ['HEIMDALL_DATABASE']; sqlite3.connect('file:' + f + '?mode=ro', uri=True).execute('select 1'); print('ok')"
+          test "$(docker inspect --format '{{json .Config.Healthcheck}}' heimdall:ci)" != "null"
+      - name: El compose es válido
+        run: docker compose config --quiet
