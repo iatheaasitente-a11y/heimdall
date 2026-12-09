@@ -109,3 +109,42 @@ def test_no_envia_recordatorios_futuros():
 
     assert conector.enviar_recordatorios_vencidos(15) == 0
     assert transporte.solicitudes == []
+
+
+def test_ejecutar_envia_recordatorios_vencidos():
+    aplicacion, usuario, reloj = _entorno()
+    transporte = TransporteFalso()
+    conector = _conector(aplicacion, usuario, transporte)
+
+    aplicacion.recordatorios.programar(
+        usuario.id, "llamar a mama", AHORA + timedelta(minutes=1)
+    )
+    reloj.momento = AHORA + timedelta(minutes=2)
+
+    turnos = iter([False, True])
+    conector.ejecutar(1, 15, lambda: next(turnos))
+
+    textos = [json.loads(s[0].data).get("text", "") for s in transporte.solicitudes if s[0].data]
+    assert any("llamar a mama" in t for t in textos)
+    recordatorios = aplicacion.recordatorios.listar_recordatorios(usuario.id)
+    assert recordatorios[0].estado == EstadoRecordatorio.ENVIADO
+
+
+def test_fallo_de_envio_queda_registrado_y_reintenta(caplog):
+    aplicacion, usuario, reloj = _entorno()
+
+    def transporte_roto(solicitud, timeout):
+        raise OSError("sin red")
+
+    conector = _conector(aplicacion, usuario, transporte_roto)
+    aplicacion.recordatorios.programar(
+        usuario.id, "llamar a mama", AHORA + timedelta(minutes=1)
+    )
+    reloj.momento = AHORA + timedelta(minutes=2)
+
+    with caplog.at_level("ERROR"):
+        assert conector.enviar_recordatorios_vencidos(15) == 0
+
+    assert caplog.records
+    recordatorios = aplicacion.recordatorios.listar_recordatorios(usuario.id)
+    assert recordatorios[0].estado == EstadoRecordatorio.PENDIENTE
