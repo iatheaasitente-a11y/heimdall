@@ -78,3 +78,21 @@ def test_benchmark_rechaza_metricas_invalidas():
     ):
         with pytest.raises(ValueError, match="eval_count"):
             ejecutar_benchmark("modelo-prueba", "Hola", 15)
+
+
+def test_main_imprime_las_metricas_en_json(monkeypatch, capsys):
+    from scripts import bench_modelos
+
+    monkeypatch.setattr(
+        "sys.argv",
+        ["bench_modelos", "--modelo", "m", "--prompt", "hola", "--timeout", "5"],
+    )
+    monkeypatch.setattr(
+        bench_modelos,
+        "ejecutar_benchmark",
+        lambda modelo, prompt, timeout: {"modelo": modelo, "timeout": timeout},
+    )
+
+    bench_modelos.main()
+
+    assert json.loads(capsys.readouterr().out) == {"modelo": "m", "timeout": 5.0}

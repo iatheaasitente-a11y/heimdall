@@ -206,7 +206,8 @@ class ConectorTelegram:
                     f"Recordatorio: {recordatorio.mensaje}",
                     timeout_http,
                 )
-            except ErrorTelegram:
+            except ErrorTelegram as error:
+                self._registrar_error("recordatorio", error)
                 continue
 
             self._recordatorios.marcar_enviado(recordatorio.id)
@@ -232,6 +233,10 @@ class ConectorTelegram:
             return
         _validar_esperas(espera, timeout_http)
         while self._habilitado and not detener():
+            try:
+                self.enviar_recordatorios_vencidos(timeout_http)
+            except Exception as error:
+                self._registrar_error("recordatorios", error)
             try:
                 actualizaciones = self.obtener_actualizaciones(espera, timeout_http)
             except Exception as error:
