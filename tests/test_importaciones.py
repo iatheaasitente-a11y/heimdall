@@ -56,6 +56,14 @@ REGLAS = {
         "app.llm.ollama",
         "app.services.errores",
     ),
+    "bot_telegram": (
+        "app.composicion",
+        "app.database",
+        "app.llm.configuracion",
+        "app.llm.ollama",
+        "app.services.errores",
+        "app.telegram",
+    ),
     "telegram": (
         "app.agents.router",
         "app.domain.message",
@@ -137,7 +145,7 @@ def violaciones_del_proyecto(raiz=RAIZ):
         relativo = archivo.relative_to(raiz)
         nombre = f"app/{relativo.as_posix()}"
         if len(relativo.parts) == 1:
-            if relativo.name in {"chatbot.py", "agente.py"}:
+            if relativo.name in {"chatbot.py", "agente.py", "bot_telegram.py"}:
                 texto = archivo.read_text(encoding="utf-8")
                 resultado.extend(analizar(texto, relativo.stem, nombre))
                 continue

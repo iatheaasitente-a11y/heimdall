@@ -54,6 +54,7 @@ sin ejecutar código. Cada fallo indica archivo y línea.
 | `chatbot` | `composicion`, `database`, `domain.message`, `llm.configuracion`, `llm.ollama` | No |
 | `agente` | `chatbot`, `composicion`, `database`, `llm.configuracion`, `llm.interfaz`, `llm.ollama`, `services.errores` | No |
 | `telegram` | `agents.router`, `domain.message`, `domain.relations`, `services`, `telegram` | No |
+| `bot_telegram` | `composicion`, `database`, `llm.configuracion`, `llm.ollama`, `services.errores`, `telegram` | No |
 
 - `sqlite3` solo se usa en `database` y `repositories`.
 - Las implementaciones `sqlite_*` solo las importa `app/composicion.py`,
@@ -71,6 +72,10 @@ sin ejecutar código. Cada fallo indica archivo y línea.
   `necesita_confirmacion: true`. Cuando la persona usuaria dice que sí, la
   oficina repite la tarea con `--confirmar`. Comprueba antes que Ollama
   responde (`/api/version`, 2 s) y, si no, trabaja solo con reglas.
+- `app/bot_telegram.py` arranca Telegram (`python -m app.bot_telegram`): lee
+  `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` y `HEIMDALL_USUARIO_ID` del entorno,
+  asocia esos chats a ese usuario y alterna el envío de recordatorios vencidos
+  con una consulta de mensajes (long polling de 25 s).
 - `app/telegram/` usa un mapeo inyectado de `chat_id` a `usuario_id`; solo su
   configuración lee `TELEGRAM_BOT_TOKEN` y `TELEGRAM_CHAT_ID`. No crea usuarios,
   no usa webhook y comparte el router y las conversaciones con el teclado.
