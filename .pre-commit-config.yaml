@@ -1,0 +1,17 @@
+# .pre-commit-config.yaml — gitleaks antes de cada commit (estándar de la oficina, P98)
+# Instalación y uso: `pip install pre-commit && pre-commit install`.
+# Si gitleaks encuentra algo, el commit se para. No copies el valor: avisa con el fichero, la línea y el tipo.
+repos:
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks
+        name: gitleaks (busca secretos)
+
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: detect-private-key          # claves privadas
+      - id: check-added-large-files     # ficheros grandes por error
+        args: ["--maxkb=1024"]
+      - id: check-merge-conflict
