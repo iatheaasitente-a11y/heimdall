@@ -1,11 +1,14 @@
-"""Conector de texto con Telegram Bot API y transporte inyectable."""
+"""Conector de texto (y notas de voz, P95) con Telegram Bot API y transporte inyectable."""
 
 import json
+import os
 import logging
 import math
 import re
 from collections.abc import Callable, Mapping
 from typing import Protocol
+from urllib.error import HTTPError
+from urllib.parse import quote
 from urllib.request import Request, urlopen
 from datetime import date
 from uuid import UUID
@@ -18,6 +21,7 @@ from app.services.conversaciones import ServicioConversaciones
 from app.services.recordatorios import ServicioRecordatorios
 from app.services.usuarios import ServicioUsuarios
 from app.telegram.configuracion import ConfiguracionTelegram, normalizar_chat_id
+from app.telegram.voz import MAX_AUDIO, MAX_SEGUNDOS, ClienteVoz, ErrorVoz
 
 _LOG = logging.getLogger(__name__)
 _MAX_CARACTERES = 4096
@@ -29,6 +33,16 @@ _UUID_TEXTO = re.compile(
     re.IGNORECASE,
 )
 Transporte = Callable[[Request, float], bytes]
+SIN_VOZ = "🎙️ Las notas de voz aún no están activas. Escríbemelo, por favor."
+NO_TE_ENTIENDO = "🎙️ No he podido entender la nota de voz ({motivo}). ¿Me lo escribes?"
+
+
+class ErrorHTTPTelegram(OSError):
+    """Telegram contestó con un código HTTP de error. Solo guarda el código, nunca la URL."""
+
+    def __init__(self, codigo: int) -> None:
+        super().__init__(f"HTTP {codigo}")
+        self.codigo = codigo
 
 
 class ErrorTelegram(Exception):
@@ -57,6 +71,7 @@ class ConectorTelegram:
         pausar_error: Callable[[], None],
         recordatorios: ServicioRecordatorios | None = None,
         transporte: Transporte | None = None,
+        voz: ClienteVoz | None = None,
     ) -> None:
         """Inyecta configuración, servicios y ciclo transaccional por actualización.
 
@@ -89,6 +104,8 @@ class ConectorTelegram:
         self._pausar_error = pausar_error
         self._recordatorios = recordatorios
         self._transporte = _transporte_urllib if transporte is None else transporte
+        self._voz = voz
+        self._por_voz = False
         self._offset: int | None = None
         self._habilitado = bool(
             configuracion.habilitada
@@ -161,13 +178,32 @@ class ConectorTelegram:
         ):
             return
         texto = mensaje.get("text")
-        if not isinstance(texto, str) or not texto.strip():
+        tiene_texto = isinstance(texto, str) and bool(texto.strip())
+        nota = None if tiene_texto else mensaje.get("voice")
+        if not tiene_texto and not isinstance(nota, dict):
             return
-        texto = texto.strip()
         usuario_id = self._chat_a_usuario[chat_id]
         usuario = self._usuarios.obtener(usuario_id)
         if not usuario.activo:
             return
+        if isinstance(nota, dict):
+            texto = self._escuchar(chat_id, nota, timeout_http)
+            if texto is None:
+                return
+        self._por_voz = isinstance(nota, dict)
+        try:
+            self._atender(chat_id, usuario_id, usuario, texto.strip(), timeout_http)
+        finally:
+            self._por_voz = False
+
+    def _atender(
+        self,
+        chat_id: str,
+        usuario_id: UUID,
+        usuario: object,
+        texto: str,
+        timeout_http: float,
+    ) -> None:
         conversacion = self._obtener_conversacion(usuario_id)
         if usuario.preferencias.get(_PREFERENCIA_ZONA_CONFIRMADA) is True:
             self._procesar_texto(
@@ -397,11 +433,10 @@ class ConectorTelegram:
             contenido,
             {"resultado": salida},
         )
-        self._enviar_texto(
-            chat_id,
-            formatear_respuesta(salida),
-            timeout_http,
-        )
+        texto = formatear_respuesta(salida)
+        self._enviar_texto(chat_id, texto, timeout_http)
+        if self._por_voz:
+            self._hablar(chat_id, texto, timeout_http)
 
     def _responder(
         self,
@@ -418,6 +453,72 @@ class ConectorTelegram:
             {_METADATO_CONFIGURACION: "zona_horaria"},
         )
         self._enviar_texto(chat_id, texto, timeout_http)
+        if self._por_voz:
+            self._hablar(chat_id, texto, timeout_http)
+
+    def _escuchar(self, chat_id: str, nota: Mapping[str, object], timeout_http: float) -> str | None:
+        """Texto de una nota de voz del chat permitido; si no se puede, se lo dice y devuelve ``None``.
+
+        El audio solo se descarga de chats permitidos y no se guarda ni se registra.
+        """
+        if self._voz is None:
+            self._enviar_texto(chat_id, SIN_VOZ, timeout_http)
+            return None
+        segundos, tamano, file_id = nota.get("duration"), nota.get("file_size"), nota.get("file_id")
+        if (isinstance(segundos, int) and segundos > MAX_SEGUNDOS) or (
+            isinstance(tamano, int) and tamano > MAX_AUDIO
+        ):
+            self._enviar_texto(chat_id, NO_TE_ENTIENDO.format(motivo="es demasiado larga"), timeout_http)
+            return None
+        try:
+            if not isinstance(file_id, str) or not file_id:
+                raise ErrorVoz("La nota de voz no trae identificador.")
+            texto = self._voz.a_texto(self._descargar(file_id, timeout_http))
+        except (ErrorVoz, ErrorTelegram) as error:
+            _LOG.warning("Nota de voz sin transcribir (%s).", type(error).__name__)
+            self._enviar_texto(
+                chat_id, NO_TE_ENTIENDO.format(motivo="el servicio de voz no responde"), timeout_http
+            )
+            return None
+        if not texto:
+            self._enviar_texto(chat_id, NO_TE_ENTIENDO.format(motivo="no se oye nada"), timeout_http)
+            return None
+        self._enviar_texto(chat_id, f"🎙️ He entendido: «{texto[:500]}»", timeout_http)
+        return texto
+
+    def _descargar(self, file_id: str, timeout_http: float) -> bytes:
+        resultado = self._solicitar("getFile", {"file_id": file_id}, timeout_http).get("result")
+        ruta = resultado.get("file_path") if isinstance(resultado, dict) else None
+        if not isinstance(ruta, str) or not ruta or ".." in ruta:
+            raise ErrorTelegram("Telegram no devolvió la ruta del audio.")
+        solicitud = Request(
+            f"https://api.telegram.org/file/bot{self._configuracion.token}/{quote(ruta)}", method="GET"
+        )
+        try:
+            audio = self._transporte(solicitud, timeout_http)
+        except OSError:
+            raise ErrorTelegram("No se pudo descargar la nota de voz.") from None
+        if len(audio) > MAX_AUDIO:
+            raise ErrorVoz("La nota de voz es demasiado grande.")
+        return audio
+
+    def _hablar(self, chat_id: str, texto: str, timeout_http: float) -> None:
+        """Además del texto, la respuesta como nota de voz; si falla, basta con el texto."""
+        if self._voz is None:
+            return
+        try:
+            cuerpo, tipo = _multipart({"chat_id": chat_id}, ("voice", self._voz.a_voz(texto), "audio/ogg"))
+            solicitud = Request(
+                f"https://api.telegram.org/bot{self._configuracion.token}/sendVoice",
+                data=cuerpo,
+                headers={"Content-Type": tipo},
+                method="POST",
+            )
+            respuesta = json.loads(self._transporte(solicitud, timeout_http).decode("utf-8"))
+            if not isinstance(respuesta, dict) or respuesta.get("ok") is not True:
+                raise ErrorTelegram("Telegram rechazó la nota de voz.")
+        except (ErrorVoz, ErrorTelegram, OSError, ValueError) as error:
+            _LOG.warning("Respuesta sin nota de voz (%s).", type(error).__name__)
 
     def _enviar_texto(self, chat_id: str, texto: str, timeout_http: float) -> None:
         for inicio in range(0, len(texto), _MAX_CARACTERES):
@@ -454,6 +555,10 @@ class ConectorTelegram:
         )
         try:
             contenido = self._transporte(solicitud, timeout)
+        except ErrorHTTPTelegram as error:
+            # Solo el código (409 = otro programa con el mismo token, 401 = token malo…): nunca la URL.
+            _LOG.error("Falló la comunicación con Telegram en %s (HTTP %s).", metodo, error.codigo)
+            raise ErrorTelegram("No se pudo completar la solicitud a Telegram.") from None
         except OSError:
             _LOG.error("Falló la comunicación con Telegram en %s.", metodo)
             raise ErrorTelegram("No se pudo completar la solicitud a Telegram.") from None
@@ -676,5 +781,27 @@ def _transporte_urllib(solicitud: Request, timeout: float) -> bytes:
     try:
         with urlopen(solicitud, timeout=timeout) as respuesta:
             return respuesta.read()
+    except HTTPError as error:
+        codigo = error.code
+        error.close()
+        raise ErrorHTTPTelegram(codigo) from None
     except OSError:
         raise OSError("Falló el transporte HTTP de Telegram.") from None
+
+
+def _multipart(campos: Mapping[str, object], fichero: tuple[str, bytes, str]) -> tuple[bytes, str]:
+    """Cuerpo ``multipart/form-data`` (para ``sendVoice``) sin dependencias."""
+    frontera = "----heimdall" + os.urandom(12).hex()
+    partes = [
+        f'--{frontera}\r\nContent-Disposition: form-data; name="{clave}"\r\n\r\n{valor}\r\n'.encode()
+        for clave, valor in campos.items()
+    ]
+    nombre, datos, tipo = fichero
+    partes.append(
+        f'--{frontera}\r\nContent-Disposition: form-data; name="{nombre}"; filename="{nombre}.ogg"\r\n'
+        f"Content-Type: {tipo}\r\n\r\n".encode()
+        + datos
+        + b"\r\n"
+    )
+    partes.append(f"--{frontera}--\r\n".encode())
+    return b"".join(partes), f"multipart/form-data; boundary={frontera}"
