@@ -162,7 +162,12 @@ _MARCA_DATOS = re.compile(r"(?i)<\s*/?\s*datos_web_no_confiables\b[^>]*>")
 
 def _envolver(texto: str) -> str:
     """Marca el cuerpo como datos. Una página no puede abrir ni cerrar el bloque (ni en mayúsculas ni con espacios)."""
-    limpio = _MARCA_DATOS.sub("", texto)
+    limpio = texto
+    while True:  # varias pasadas: borrar una marca interior no puede «fabricar» otra al pegar los trozos
+        nuevo = _MARCA_DATOS.sub("", limpio)
+        if nuevo == limpio:
+            break
+        limpio = nuevo
     return f"<datos_web_no_confiables>\n{limpio}\n</datos_web_no_confiables>"
 
 
