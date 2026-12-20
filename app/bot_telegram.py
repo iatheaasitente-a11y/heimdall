@@ -30,7 +30,6 @@ from app.composicion import crear_composicion
 from app.database.connection import DEFAULT_DATABASE_PATH, sesion_sqlite
 from app.database.init_db import inicializar_base_datos
 from app.llm.configuracion import crear_motor
-from app.llm.ollama import MotorOllama
 from app.services.errores import UsuarioNoEncontrado
 from app.telegram.conector import ConectorTelegram
 from app.telegram.configuracion import ConfiguracionTelegram
@@ -136,6 +135,19 @@ def ejecutar_bot(
                 conexion.rollback()
                 _REGISTRO.error("Fallo al enviar recordatorios: %s", type(error).__name__)
                 pausar(PAUSA_TRAS_ERROR)
+            try:
+                nota = aplicacion.dia.aviso_nocturno(usuario_id, reloj())
+                if nota and conector.enviar_nota(nota, TIMEOUT_HTTP):
+                    zona = aplicacion.usuarios.obtener(usuario_id).zona()
+                    aplicacion.usuarios.cambiar_preferencia(
+                        usuario_id,
+                        "aviso_dia",
+                        reloj().astimezone(zona).date().isoformat(),
+                    )
+                    conexion.commit()
+            except Exception as error:  # noqa: BLE001 - el aviso no debe tumbar el bot
+                conexion.rollback()
+                _REGISTRO.error("Fallo al avisar huecos del día: %s", type(error).__name__)
             conector.ejecutar(espera, TIMEOUT_HTTP, _una_vuelta())
             hechas += 1
 
@@ -143,8 +155,14 @@ def ejecutar_bot(
 def _elegir_motor():
     """Motor configurado, o ``None`` (solo reglas) si Ollama no responde."""
     motor = crear_motor()
-    if isinstance(motor, MotorOllama) and not motor.disponible():
-        print("Aviso: Ollama no responde; el bot sigue solo con reglas.", file=sys.stderr)
+    if motor is None:
+        return None
+    disponible = getattr(motor, "disponible", None)
+    if callable(disponible) and not disponible():
+        print(
+            "Aviso: Ollama no responde; el bot sigue solo con reglas.",
+            file=sys.stderr,
+        )
         return None
     return motor
 

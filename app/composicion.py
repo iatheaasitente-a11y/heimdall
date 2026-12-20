@@ -1,9 +1,11 @@
 """Composición de servicios, repositorios SQLite, herramientas y agentes."""
 
+import os
 import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime
+from urllib.request import build_opener
 from uuid import UUID
 
 from app.agents.fabrica import crear_agente
@@ -14,21 +16,29 @@ from app.repositories.sqlite_conversaciones import (
     RepositorioConversacionesSQLite,
     RepositorioMensajesSQLite,
 )
+from app.repositories.sqlite_dia import RepositorioDiaSQLite
 from app.repositories.sqlite_eventos import RepositorioEventosSQLite
 from app.repositories.sqlite_habitos import (
     RepositorioHabitosSQLite,
     RepositorioRegistrosHabitoSQLite,
 )
+from app.repositories.sqlite_memorias import RepositorioMemoriasSQLite
 from app.repositories.sqlite_objetivos import RepositorioObjetivosSQLite
 from app.repositories.sqlite_recordatorios import RepositorioRecordatoriosSQLite
 from app.repositories.sqlite_usuarios import RepositorioUsuariosSQLite
 from app.services.agenda import ServicioAgenda
+from app.services.atajos import Atajos
 from app.services.conversaciones import ServicioConversaciones
+from app.services.dia import ServicioDia
 from app.services.habitos import ServicioHabitos
+from app.services.memorias import ServicioMemorias
 from app.services.objetivos import ServicioObjetivos
 from app.services.recordatorios import ServicioRecordatorios
 from app.services.usuarios import ServicioUsuarios
+from app.tools.oficina_puente import leer_estado, oficina_activada
+from app.tools.persona import herramienta_oficina, herramientas_persona
 from app.tools.registro import RegistroHerramientas, registrar_herramientas
+from app.tools.web_segura import ClienteWeb
 
 
 @dataclass(frozen=True)
@@ -40,6 +50,8 @@ class Composicion:
     herramientas: RegistroHerramientas
     router: Router
     recordatorios: ServicioRecordatorios
+    dia: ServicioDia
+    memorias: ServicioMemorias
 
 
 def crear_composicion(
@@ -105,6 +117,25 @@ def crear_composicion(
     def hoy_por_usuario(usuario_id: UUID) -> date:
         return ahora_por_usuario(usuario_id).date()
 
+    dia = ServicioDia(usuarios, RepositorioDiaSQLite(conexion))
+    memorias = ServicioMemorias(
+        usuarios,
+        RepositorioMemoriasSQLite(conexion),
+        reloj,
+    )
+    for herramienta in herramientas_persona(
+        dia,
+        memorias,
+        ClienteWeb.desde_entorno(),
+        hoy_por_usuario,
+    ):
+        herramientas.registrar(herramienta)
+    if oficina_activada():
+        url_oficina = os.getenv("HEIMDALL_OFICINA_ESTADO_URL", "")
+        herramientas.registrar(
+            herramienta_oficina(lambda: leer_estado(url_oficina, build_opener()))
+        )
+    atajos = Atajos(dia, habitos, memorias, hoy_por_usuario)
     agente = crear_agente(
         "personal",
         herramientas,
@@ -112,6 +143,7 @@ def crear_composicion(
         motor=motor,
         modo_llm=modo_llm,
         ahora_por_usuario=ahora_por_usuario,
+        atajos=atajos,
     )
     return Composicion(
         usuarios,
@@ -119,4 +151,6 @@ def crear_composicion(
         herramientas,
         Router(agente),
         recordatorios,
+        dia,
+        memorias,
     )

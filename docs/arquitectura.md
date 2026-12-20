@@ -14,12 +14,13 @@
     Dominio (app/domain) y Esquemas (app/schemas) los usan todas las capas.
 
 Hoy existen el dominio, los esquemas, la base de datos SQLite, los repositorios
-SQLite y los seis servicios: usuarios, agenda, recordatorios, hábitos, objetivos
-y conversaciones.
+SQLite y los servicios: usuarios, agenda, recordatorios, hábitos, objetivos,
+conversaciones, día (24 celdas) y memoria por capas.
 
 SQLite usa WAL en bases en archivo y `schema_version` para aplicar migraciones
-secuenciales. La migración actual protege `mensajes` contra `UPDATE` y `DELETE`;
+secuenciales. La migración 1 protege `mensajes` contra `UPDATE` y `DELETE`;
 las cascadas foráneas permanecen sin cambios y su política sigue pendiente.
+La migración 2 exige las tablas del día, de las celdas y de la memoria con FTS5.
 
 ## Reglas
 1. `app/domain` es puro: sin SQL, sin FastAPI, sin librerías de IA, sin I/O.

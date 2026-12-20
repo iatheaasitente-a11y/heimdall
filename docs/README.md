@@ -50,7 +50,13 @@ guardan claves ni datos personales en el repo; la base de datos vive en
 |---|---|---|
 | `HEIMDALL_LLM` | `apagado`, `ollama` o `nube` | `apagado` (solo reglas) |
 | `HEIMDALL_OLLAMA_URL` | Dirección de Ollama. Solo `localhost` o IPs privadas / Tailscale | `http://127.0.0.1:11434` |
-| `HEIMDALL_MODELO_TEXTO` | Modelo de texto de Ollama | `qwen3:4b` |
+| `HEIMDALL_MODELO_TEXTO` | Modelo principal. En la máquina grande, `qwen3:30b` | `qwen3:4b` |
+| `HEIMDALL_OLLAMA_RESPALDO_URL` | Ollama de respaldo si el principal no responde | vacío |
+| `HEIMDALL_MODELO_RESPALDO` | Modelo de respaldo | `qwen3:8b` |
+| `HEIMDALL_HERRAMIENTAS_OFICINA` | `0` aísla el bot; `1` abre el puente local | `0` |
+| `HEIMDALL_BUSQUEDA_URL` | Búsqueda web de solo lectura. Vacío = no sale a la red | vacío |
+| `HEIMDALL_BUSQUEDA_TIMEOUT` | Segundos máximos de esa lectura | `5` |
+| `HEIMDALL_BUSQUEDA_MAX_BYTES` | Bytes máximos leídos | `16384` |
 | `HEIMDALL_LLM_TIMEOUT` | Segundos máximos por consulta a Ollama | `10` |
 | `HEIMDALL_USUARIO_ID` | Usuario del modo agente y de Telegram | — |
 | `HEIMDALL_DATABASE` | Base SQLite (modo agente y Telegram) | `data/heimdall.sqlite3` |

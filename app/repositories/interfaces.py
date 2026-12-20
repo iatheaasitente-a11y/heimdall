@@ -7,6 +7,7 @@ El resto de la aplicación depende de las interfaces, no de SQLite.
 """
 
 from abc import ABC, abstractmethod
+from collections.abc import Mapping, Sequence
 from datetime import date, datetime
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -243,3 +244,56 @@ class RepositorioMensajes(ABC):
     @abstractmethod
     def eliminar(self, mensaje_id: UUID) -> bool:
         """Elimina el mensaje. Devuelve ``True`` si existía."""
+
+
+class RepositorioDia(ABC):
+    """Celdas de un día. La implementación no hace commit."""
+
+    @abstractmethod
+    def bloques(self, usuario_id: UUID, fecha: str) -> Sequence[Mapping[str, object]]:
+        """Devuelve las celdas de ese usuario y fecha, ordenadas por hora."""
+
+    @abstractmethod
+    def anotar_bloque(
+        self,
+        usuario_id: UUID,
+        fecha: str,
+        hora: int,
+        actividad: str,
+        categoria: str,
+        animo: int | None,
+        energia: int | None,
+        nota: str,
+        origen: str,
+    ) -> None:
+        """Crea o sustituye la celda de esa hora."""
+
+
+class RepositorioMemorias(ABC):
+    """Memoria por capas de una persona. La implementación no hace commit."""
+
+    @abstractmethod
+    def guardar(
+        self,
+        usuario_id: UUID,
+        capa: str,
+        texto: str,
+        creado: datetime,
+    ) -> int:
+        """Inserta una memoria y devuelve su id."""
+
+    @abstractmethod
+    def obtener(
+        self, usuario_id: UUID, memoria_id: int
+    ) -> Mapping[str, object] | None:
+        """Devuelve la memoria si pertenece al usuario y sigue vigente."""
+
+    @abstractmethod
+    def buscar(
+        self, usuario_id: UUID, consulta: str, limite: int
+    ) -> Sequence[Mapping[str, object]]:
+        """Busca en el índice y descarta las filas de otros usuarios."""
+
+    @abstractmethod
+    def olvidar(self, usuario_id: UUID, memoria_id: int) -> bool:
+        """Borra la memoria de ese usuario. ``True`` si existía."""
