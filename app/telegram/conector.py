@@ -16,7 +16,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from app.agents.router import Router
 from app.domain.message import Conversacion, RolMensaje
-from app.domain.relations import historial_para_modelo
+from app.domain.relations import ROLES_MODELO
 from app.services.conversaciones import ServicioConversaciones
 from app.services.recordatorios import ServicioRecordatorios
 from app.services.usuarios import ServicioUsuarios
@@ -31,6 +31,10 @@ _METADATO_CONFIGURACION = "telegram_configuracion"
 _UUID_TEXTO = re.compile(
     r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b",
     re.IGNORECASE,
+)
+_CLAVES_ENVOLTORIO = {"mensaje", "respuesta", "confirmacion", "aviso", "texto"}
+_PREFIJO_TECNICO = re.compile(
+    r"(?im)^[ \t]*(?:mensaje|respuesta|confirmacion|aviso|texto)[ \t]*:[ \t]*"
 )
 Transporte = Callable[[Request, float], bytes]
 SIN_VOZ = "🎙️ Las notas de voz aún no están activas. Escríbemelo, por favor."
@@ -72,6 +76,7 @@ class ConectorTelegram:
         recordatorios: ServicioRecordatorios | None = None,
         transporte: Transporte | None = None,
         voz: ClienteVoz | None = None,
+        avisar_sano: Callable[[], None] | None = None,
     ) -> None:
         """Inyecta configuración, servicios y ciclo transaccional por actualización.
 
@@ -102,6 +107,7 @@ class ConectorTelegram:
         self._confirmar = confirmar
         self._revertir = revertir
         self._pausar_error = pausar_error
+        self._avisar_sano = (lambda: None) if avisar_sano is None else avisar_sano
         self._recordatorios = recordatorios
         self._transporte = _transporte_urllib if transporte is None else transporte
         self._voz = voz
@@ -289,6 +295,7 @@ class ConectorTelegram:
                 self._registrar_error("consulta", error)
                 self._pausar_error()
                 continue
+            sano = True
             for actualizacion in actualizaciones:
                 try:
                     update_id = _validar_update_id(actualizacion)
@@ -304,8 +311,11 @@ class ConectorTelegram:
                         ) from None
                     self._registrar_error("actualización", error)
                     self._pausar_error()
+                    sano = False
                     break
                 self._offset = max(self._offset or 0, update_id + 1)
+            if sano:
+                self._avisar_sano()
 
     @staticmethod
     def _registrar_error(etapa: str, error: Exception) -> None:
@@ -370,6 +380,7 @@ class ConectorTelegram:
             )
             return
         self._usuarios.cambiar_zona_horaria(usuario_id, texto.strip())
+        self._indicar_escribiendo(chat_id, timeout_http)
         salida = self._crear_salida(
             usuario_id,
             conversacion_id,
@@ -401,6 +412,7 @@ class ConectorTelegram:
             RolMensaje.USUARIO,
             texto,
         )
+        self._indicar_escribiendo(chat_id, timeout_http)
         salida = self._crear_salida(usuario_id, conversacion_id, texto)
         self._enviar_salida(chat_id, conversacion_id, salida, timeout_http)
 
@@ -411,12 +423,7 @@ class ConectorTelegram:
         texto: str,
     ) -> dict[str, object]:
         mensajes = self._conversaciones.listar_mensajes(usuario_id, conversacion_id)
-        contexto = [
-            mensaje
-            for mensaje in mensajes
-            if _METADATO_CONFIGURACION not in mensaje.metadatos
-        ]
-        historial = historial_para_modelo(contexto)
+        historial = _mensajes_para_modelo(mensajes)
         resultado = self._router.procesar(
             usuario_id,
             conversacion_id,
@@ -435,15 +442,14 @@ class ConectorTelegram:
         salida: dict[str, object],
         timeout_http: float,
     ) -> None:
-        contenido = json.dumps(salida, ensure_ascii=False)
+        texto = formatear_respuesta(salida)
         self._conversaciones.agregar_mensaje(
             self._chat_a_usuario[chat_id],
             conversacion_id,
             RolMensaje.ASISTENTE,
-            contenido,
+            texto,
             {"resultado": salida},
         )
-        texto = formatear_respuesta(salida)
         self._enviar_texto(chat_id, texto, timeout_http)
         if self._por_voz:
             self._hablar(chat_id, texto, timeout_http)
@@ -530,14 +536,22 @@ class ConectorTelegram:
         except (ErrorVoz, ErrorTelegram, OSError, ValueError) as error:
             _LOG.warning("Respuesta sin nota de voz (%s).", type(error).__name__)
 
+    def _indicar_escribiendo(self, chat_id: str, timeout_http: float) -> None:
+        """Avisa de que el bot escribe. Si Telegram lo rechaza, el turno sigue."""
+        try:
+            self._solicitar(
+                "sendChatAction",
+                {"chat_id": int(chat_id), "action": "typing"},
+                timeout_http,
+            )
+        except (ErrorTelegram, OSError, ValueError):
+            return
+
     def _enviar_texto(self, chat_id: str, texto: str, timeout_http: float) -> None:
-        for inicio in range(0, len(texto), _MAX_CARACTERES):
+        for fragmento in _trocear(texto, _MAX_CARACTERES):
             self._solicitar(
                 "sendMessage",
-                {
-                    "chat_id": int(chat_id),
-                    "text": texto[inicio : inicio + _MAX_CARACTERES],
-                },
+                {"chat_id": int(chat_id), "text": fragmento},
                 timeout_http,
             )
 
@@ -690,29 +704,29 @@ def _embellecer(texto: str) -> str:
     return texto
 
 def formatear_respuesta(salida: Mapping[str, object]) -> str:
-    """Convierte una salida interna a texto y omite identificadores UUID.
+    """Convierte una salida interna a texto natural, sin claves ni UUID.
 
     Las respuestas no exitosas incluyen los nombres de candidatos, nunca sus
     UUID. Los identificadores que aparezcan en textos se redactan.
     """
     if salida.get("ok") is True:
-        datos = salida.get("datos")
+        datos = _valor_legible(salida.get("datos"))
         if isinstance(datos, Mapping) and {
             "dia",
             "eventos",
             "habitos_pendientes",
             "recordatorios",
         } <= set(datos):
-            return _formatear_resumen(datos)
-        texto = _formatear_valor(datos)
+            return _redactar_uuid(_formatear_resumen(datos))
+        texto = _limpiar_texto(_formatear_valor(datos))
         return _embellecer(texto or "Solicitud completada.")
     error = salida.get("error")
-    texto = _redactar_uuid(error) if isinstance(error, str) else (
+    texto = _limpiar_texto(error) if isinstance(error, str) else (
         "No he podido interpretar la solicitud."
     )
     candidatos = salida.get("candidatos")
     nombres = [
-        _redactar_uuid(candidato["nombre"])
+        _limpiar_texto(candidato["nombre"])
         for candidato in candidatos
         if isinstance(candidato, Mapping)
         and isinstance(candidato.get("nombre"), str)
@@ -724,20 +738,30 @@ def formatear_respuesta(salida: Mapping[str, object]) -> str:
 
 
 def _formatear_valor(valor: object) -> str:
-    """Aplana datos de respuesta en texto sin incluir campos identificadores."""
+    """Aplana datos en frases. Las claves de envoltura no se muestran."""
+    if isinstance(valor, str):
+        legible = _valor_legible(valor)
+        if legible is not valor:
+            return _formatear_valor(legible)
+        return _redactar_uuid(valor.strip())
     if isinstance(valor, Mapping):
-        partes = []
+        envoltorio = []
+        resto = []
         for clave, dato in valor.items():
             if not isinstance(clave, str):
                 continue
-            clave_normalizada = clave.casefold()
-            if clave_normalizada == "id" or clave_normalizada.endswith("_id"):
+            normalizada = clave.casefold()
+            if normalizada == "id" or normalizada.endswith("_id"):
                 continue
             contenido = _formatear_valor(dato)
-            if contenido:
+            if not contenido:
+                continue
+            if normalizada in _CLAVES_ENVOLTORIO:
+                envoltorio.append(contenido)
+            else:
                 etiqueta = clave.replace("_", " ").capitalize()
-                partes.append(f"{etiqueta}: {contenido}")
-        return "; ".join(partes)
+                resto.append(f"{etiqueta}: {contenido}")
+        return "\n".join(envoltorio + resto)
     if isinstance(valor, list):
         return "; ".join(
             contenido
@@ -746,9 +770,81 @@ def _formatear_valor(valor: object) -> str:
         )
     if isinstance(valor, bool):
         return "sí" if valor else "no"
-    if isinstance(valor, (str, int, float)):
-        return _redactar_uuid(str(valor))
+    if isinstance(valor, (int, float)):
+        return str(valor)
     return ""
+
+
+def _valor_legible(valor: object) -> object:
+    """Si el modelo devolvió JSON dentro de un texto, lo abre una vez."""
+    if not isinstance(valor, str):
+        return valor
+    texto = valor.strip()
+    if not (
+        (texto.startswith("{") and texto.endswith("}"))
+        or (texto.startswith("[") and texto.endswith("]"))
+    ):
+        return valor
+    try:
+        return json.loads(texto)
+    except json.JSONDecodeError:
+        return valor
+
+
+def _limpiar_texto(texto: str) -> str:
+    """Quita prefijos técnicos y UUID del texto que verá la persona."""
+    limpio = _PREFIJO_TECNICO.sub("", _redactar_uuid(texto))
+    return limpio.strip()
+
+
+def _mensajes_para_modelo(mensajes: list) -> list[dict[str, object]]:
+    """Historial limpio. La confirmación viaja en un mensaje interno."""
+    historial: list[dict[str, object]] = []
+    for mensaje in mensajes:
+        if mensaje.esta_vacio():
+            continue
+        if _METADATO_CONFIGURACION in mensaje.metadatos:
+            continue
+        historial.append(
+            {"role": ROLES_MODELO[mensaje.rol], "content": mensaje.contenido}
+        )
+        resultado = mensaje.metadatos.get("resultado")
+        if (
+            mensaje.rol == RolMensaje.ASISTENTE
+            and isinstance(resultado, Mapping)
+            and isinstance(resultado.get("confirmacion_pendiente"), Mapping)
+        ):
+            historial.append(
+                {
+                    "role": "assistant",
+                    "content": json.dumps(resultado, ensure_ascii=False),
+                    "interno": True,
+                }
+            )
+    return historial[-20:]
+
+
+def _trocear(texto: str, limite: int) -> list[str]:
+    """Parte por párrafo, línea o palabra antes de cortar a la fuerza."""
+    if limite < 1:
+        raise ValueError("El tamaño de fragmento debe ser positivo.")
+    partes: list[str] = []
+    resto = texto
+    while resto:
+        if len(resto) <= limite:
+            partes.append(resto)
+            break
+        ventana = resto[:limite]
+        minimo = limite // 2
+        corte = limite
+        for separador in ("\n\n", "\n", " "):
+            posicion = ventana.rfind(separador)
+            if posicion >= minimo:
+                corte = posicion + len(separador)
+                break
+        partes.append(resto[:corte])
+        resto = resto[corte:]
+    return partes
 
 
 def _redactar_uuid(texto: str) -> str:

@@ -10,7 +10,8 @@ Todo se lee del entorno; el repo no guarda tokens ni identificadores:
 - ``HEIMDALL_DATABASE`` (opcional): base SQLite, por defecto
   ``data/heimdall.sqlite3``.
 - ``HEIMDALL_LLM`` / ``HEIMDALL_OLLAMA_URL`` (opcional): motor de lenguaje. Si
-  Ollama no responde al arrancar, el bot funciona solo con reglas.
+  Ollama no responde al arrancar, el motor sigue vivo y se reintenta en cada
+  turno. Solo se degrada el turno en el que fallen el principal y el respaldo.
 - ``HEIMDALL_VOZ_URL`` (opcional, P95): servicio de voz local (``http://voz:8770``).
   Con él, entiende notas de voz y contesta también con voz; sin él, solo texto.
 
@@ -39,7 +40,25 @@ _REGISTRO = logging.getLogger(__name__)
 
 ESPERA_LARGA = 25  # segundos de long polling de getUpdates
 TIMEOUT_HTTP = 35.0
-PAUSA_TRAS_ERROR = 5.0
+_ESCALONES_CORTE = (2.0, 4.0, 8.0, 16.0, 30.0)
+
+
+class EsperaTrasCorte:
+    """Espera 2, 4, 8, 16 y 30 segundos. Vuelve a 2 tras un ciclo sano."""
+
+    def __init__(self) -> None:
+        """Empieza por el primer escalón."""
+        self._indice = 0
+
+    def siguiente(self) -> float:
+        """Devuelve la pausa actual y avanza, sin pasar de 30 segundos."""
+        espera = _ESCALONES_CORTE[min(self._indice, len(_ESCALONES_CORTE) - 1)]
+        self._indice += 1
+        return espera
+
+    def reiniciar(self) -> None:
+        """El siguiente corte vuelve a esperar 2 segundos."""
+        self._indice = 0
 
 
 class ErrorArranque(Exception):
@@ -113,6 +132,7 @@ def ejecutar_bot(
             raise ErrorArranque(
                 "HEIMDALL_USUARIO_ID no corresponde a ningún usuario de esta base de datos."
             ) from error
+        espera_corte = EsperaTrasCorte()
         conector = ConectorTelegram(
             configuracion,
             {chat_id: usuario_id for chat_id in configuracion.chat_ids},
@@ -121,10 +141,11 @@ def ejecutar_bot(
             aplicacion.router,
             confirmar=conexion.commit,
             revertir=conexion.rollback,
-            pausar_error=lambda: pausar(PAUSA_TRAS_ERROR),
+            pausar_error=lambda: pausar(espera_corte.siguiente()),
             recordatorios=aplicacion.recordatorios,
             transporte=transporte,
             voz=voz,
+            avisar_sano=espera_corte.reiniciar,
         )
         hechas = 0
         while vueltas is None or hechas < vueltas:
@@ -134,7 +155,7 @@ def ejecutar_bot(
             except Exception as error:  # noqa: BLE001 - el bot no debe caerse
                 conexion.rollback()
                 _REGISTRO.error("Fallo al enviar recordatorios: %s", type(error).__name__)
-                pausar(PAUSA_TRAS_ERROR)
+                pausar(espera_corte.siguiente())
             try:
                 nota = aplicacion.dia.aviso_nocturno(usuario_id, reloj())
                 if nota and conector.enviar_nota(nota, TIMEOUT_HTTP):
@@ -153,17 +174,26 @@ def ejecutar_bot(
 
 
 def _elegir_motor():
-    """Motor configurado, o ``None`` (solo reglas) si Ollama no responde."""
+    """Motor configurado. Un fallo al arrancar no lo descarta.
+
+    ``None`` solo si el lenguaje está apagado. Si Ollama no contesta en ese
+    segundo, el mismo motor se reintenta en cada turno.
+    """
     motor = crear_motor()
     if motor is None:
         return None
     disponible = getattr(motor, "disponible", None)
-    if callable(disponible) and not disponible():
+    if not callable(disponible):
+        return motor
+    try:
+        vivo = bool(disponible())
+    except (OSError, ValueError):
+        vivo = False
+    if not vivo:
         print(
-            "Aviso: Ollama no responde; el bot sigue solo con reglas.",
+            "Aviso: Ollama no responde al arrancar; se reintentará en cada turno.",
             file=sys.stderr,
         )
-        return None
     return motor
 
 
