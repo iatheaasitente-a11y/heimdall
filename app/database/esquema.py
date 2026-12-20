@@ -14,9 +14,13 @@ TABLAS_REQUERIDAS = {
     "registros_habito",
     "objetivos",
     "recordatorios",
+    "dias",
+    "bloques_dia",
+    "memorias",
+    "memorias_fts",
 }
 
-VERSION_ESQUEMA = 1
+VERSION_ESQUEMA = 2
 
 
 def cargar_schema() -> str:
@@ -116,6 +120,23 @@ def _proteger_mensajes(conexion: sqlite3.Connection) -> None:
     )
 
 
+def _dia_y_memoria(conexion: sqlite3.Connection) -> None:
+    """Marca la base que ya recibió las tablas de día y memoria.
+
+    ``schema.sql`` crea esas tablas con ``IF NOT EXISTS`` antes de las
+    migraciones, también en una base antigua. Aquí solo se comprueba que
+    el paso no se haya saltado.
+
+    Raises:
+        RuntimeError: Si falta alguna tabla de esta versión.
+    """
+    presentes = tablas_existentes(conexion)
+    faltan = {"dias", "bloques_dia", "memorias", "memorias_fts"} - presentes
+    if faltan:
+        raise RuntimeError("Faltan tablas de día o de memoria.")
+
+
 _MIGRACIONES: dict[int, Callable[[sqlite3.Connection], None]] = {
     1: _proteger_mensajes,
+    2: _dia_y_memoria,
 }

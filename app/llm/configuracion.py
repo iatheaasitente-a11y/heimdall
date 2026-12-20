@@ -2,18 +2,18 @@
 
 import os
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from enum import StrEnum
-from typing import Callable
 
 from app.llm.interfaz import MotorLLM
 from app.llm.nube import MotorNube
 from app.llm.ollama import MotorOllama
 from app.llm.planificador import PlanificadorModelos
+from app.llm.respaldo import MotorConRespaldo
 from app.llm.roles import Catalogo, RolModelo
 
-
 MODELO_TEXTO_POR_DEFECTO = "qwen3:4b"
+MODELO_RESPALDO_POR_DEFECTO = "qwen3:8b"
 
 
 class ModoLLM(StrEnum):
@@ -79,5 +79,14 @@ def crear_motor(modo: str | None = None) -> MotorLLM | None:
             if configuracion is not None
             else MODELO_TEXTO_POR_DEFECTO
         )
-        return MotorOllama(modelo=nombre)
+        principal = MotorOllama(modelo=nombre)
+        url_respaldo = os.getenv("HEIMDALL_OLLAMA_RESPALDO_URL", "").strip()
+        if not url_respaldo:
+            return principal
+        modelo_respaldo = (
+            os.getenv("HEIMDALL_MODELO_RESPALDO", "").strip()
+            or MODELO_RESPALDO_POR_DEFECTO
+        )
+        respaldo = MotorOllama(url=url_respaldo, modelo=modelo_respaldo)
+        return MotorConRespaldo(principal, respaldo)
     return MotorNube()

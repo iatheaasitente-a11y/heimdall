@@ -1,19 +1,23 @@
 """Agente personal con reglas deterministas antes de la interpretación LLM."""
 
 import json
+import logging
 from collections.abc import Callable, Mapping, Sequence
 from datetime import date, datetime
 from typing import TypedDict
 from unicodedata import combining, normalize
 from uuid import UUID
 
-from app.agents.base import AgenteBase
 from app.agents.agenda_paso_a_paso import AgendaPasoAPaso
+from app.agents.base import AgenteBase
+from app.agents.conversacional import MENSAJE_DEGRADADO, BucleConversacional
 from app.agents.reglas import ReglasDeterministas
 from app.llm.frenos import FrenosLLM
-from app.llm.interfaz import MotorLLM
+from app.llm.interfaz import ErrorRespuestaLLM, MotorLLM
 from app.tools.base import Herramienta
 from app.tools.registro import RegistroHerramientas
+
+_LOG = logging.getLogger(__name__)
 
 _HERRAMIENTAS_DESTRUCTIVAS = {
     "agenda_cancelar_evento",
@@ -23,6 +27,9 @@ _HERRAMIENTAS_DESTRUCTIVAS = {
     "objetivos_reanudar",
     "objetivos_cancelar",
     "recordatorios_cancelar",
+    "dia_anotar",
+    "memoria_guardar",
+    "memoria_olvidar",
 }
 
 
@@ -45,9 +52,13 @@ class AgentePersonal(AgenteBase):
         motor: MotorLLM | None = None,
         hoy_por_usuario: Callable[[UUID], date] | None = None,
         ahora_por_usuario: Callable[[UUID], datetime] | None = None,
+        atajos: Callable | None = None,
+        bucle: BucleConversacional | None = None,
     ) -> None:
         """Configura el catálogo, el motor opcional y el contexto de fecha."""
         self._herramientas = herramientas
+        self._atajos = atajos
+        self._bucle = bucle
         self._frenos = FrenosLLM(motor) if motor is not None else None
         self._hoy_por_usuario = (
             hoy_por_usuario
@@ -76,15 +87,11 @@ class AgentePersonal(AgenteBase):
         Raises:
             KeyError: Si no está registrada la herramienta de resumen diario.
         """
-        pendiente = (
-            _confirmacion_pendiente(
-                historial,
-                usuario_id,
-                conversacion_id,
-                self._herramientas,
-            )
-            if self._frenos is not None
-            else None
+        pendiente = _confirmacion_pendiente(
+            historial,
+            usuario_id,
+            conversacion_id,
+            self._herramientas,
         )
         decision = _decision_confirmacion(texto) if pendiente is not None else None
         if pendiente is not None and decision is True:
@@ -94,6 +101,20 @@ class AgentePersonal(AgenteBase):
             return herramienta.ejecutar(usuario_id, pendiente["campos"])
         if pendiente is not None and decision is False:
             return {"ok": False, "error": "Propuesta rechazada; no se ejecutó."}
+
+        if self._atajos is not None:
+            salida_atajo = self._atajos(
+                usuario_id, conversacion_id, texto, historial
+            )
+            if salida_atajo is not None:
+                if pendiente is not None:
+                    return _conservar_pendiente(salida_atajo, pendiente)
+                return salida_atajo
+
+        if self._bucle is not None and pendiente is None:
+            return self._decidir_con_modelo(
+                usuario_id, conversacion_id, texto, historial
+            )
 
         resultado_regla = self._reglas.procesar(usuario_id, texto)
         if resultado_regla is not None:
@@ -162,6 +183,44 @@ class AgentePersonal(AgenteBase):
         resultado = herramienta.ejecutar(usuario_id, respuesta.campos)
         return resultado
 
+    def _decidir_con_modelo(
+        self,
+        usuario_id: UUID,
+        conversacion_id: UUID,
+        texto: str,
+        historial: Sequence[Mapping[str, str]],
+    ) -> dict[str, object]:
+        """Charla o ejecuta la herramienta que eligió el modelo."""
+        try:
+            decision = self._bucle.decidir(historial, texto)
+        except (OSError, ErrorRespuestaLLM, ValueError, TypeError):
+            _LOG.error("El motor conversacional no respondió.")
+            return {"ok": False, "error": MENSAJE_DEGRADADO}
+        if decision.accion == "charlar":
+            dicho = decision.texto.strip()
+            if not dicho:
+                return {"ok": False, "error": MENSAJE_DEGRADADO}
+            return {"ok": True, "datos": dicho}
+        try:
+            herramienta = self._herramientas.obtener(decision.herramienta)
+        except KeyError:
+            return {"ok": False, "error": "Esa herramienta no está disponible."}
+        if not _campos_dentro_del_catalogo(herramienta, decision.campos):
+            return {"ok": False, "error": MENSAJE_DEGRADADO}
+        try:
+            if herramienta.nombre in _HERRAMIENTAS_DESTRUCTIVAS:
+                campos = dict(decision.campos)
+                if "confirmar" in herramienta.esquema_json().get("properties", {}):
+                    campos["confirmar"] = True
+                return _preguntar_confirmacion(
+                    _crear_confirmacion(
+                        herramienta, campos, usuario_id, conversacion_id
+                    )
+                )
+            return herramienta.ejecutar(usuario_id, decision.campos)
+        except (TypeError, ValueError):
+            _LOG.error("La decisión del modelo no se pudo aplicar.")
+            return {"ok": False, "error": MENSAJE_DEGRADADO}
 
     def _crear_evento_paso_a_paso(
         self, usuario_id: UUID, datos: dict[str, str]

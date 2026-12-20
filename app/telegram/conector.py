@@ -5,9 +5,9 @@ import logging
 import math
 import re
 from collections.abc import Callable, Mapping
+from datetime import date
 from typing import Protocol
 from urllib.request import Request, urlopen
-from datetime import date
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -214,6 +214,16 @@ class ConectorTelegram:
             enviados += 1
 
         return enviados
+
+    def enviar_nota(self, texto: str, timeout_http: float) -> bool:
+        """Envía un aviso de texto al primer chat asociado. No crea tareas."""
+        if not self._habilitado or not texto.strip():
+            return False
+        _validar_timeout_http(timeout_http)
+        for chat_id in self._usuario_a_chat.values():
+            self._enviar_texto(chat_id, texto, timeout_http)
+            return True
+        return False
 
     def ejecutar(
         self,

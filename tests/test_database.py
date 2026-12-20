@@ -63,10 +63,16 @@ def test_aplicar_schema_es_idempotente(conexion):
     assert esquema_completo(conexion)
     assert conexion.execute(
         "SELECT version FROM schema_version WHERE id = 1"
-    ).fetchone()["version"] == 1
-    assert conexion.execute(
-        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger'"
-    ).fetchone()[0] == 2
+    ).fetchone()["version"] == 2
+    nombres = {
+        fila[0]
+        for fila in conexion.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'trigger'"
+        )
+    }
+    assert "mensajes_inmutables_no_actualizar" in nombres
+    assert "mensajes_inmutables_no_eliminar" in nombres
+    assert "memorias_fts_insertar" in nombres
 
 
 def test_aplicar_schema_rechaza_version_mas_reciente(conexion):
@@ -208,11 +214,10 @@ def test_sesion_hace_commit(tmp_path):
 
 def test_sesion_hace_rollback(tmp_path):
     ruta = tmp_path / "rollback.sqlite3"
-    with pytest.raises(RuntimeError):
-        with sesion_sqlite(ruta) as conexion:
-            aplicar_schema(conexion)
-            insertar_usuario(conexion)
-            raise RuntimeError("fallo simulado")
+    with pytest.raises(RuntimeError), sesion_sqlite(ruta) as conexion:
+        aplicar_schema(conexion)
+        insertar_usuario(conexion)
+        raise RuntimeError("fallo simulado")
     conexion = crear_conexion(ruta)
     try:
         assert contar(conexion, "usuarios") == 0

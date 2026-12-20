@@ -217,6 +217,57 @@ class MotorOllama(MotorLLM):
         except (KeyError, TypeError, ValueError) as error:
             raise ErrorRespuestaLLM("Ollama devolvió una respuesta inválida.") from error
 
+    def conversar(
+        self,
+        historial: Sequence[Mapping[str, str]],
+        herramientas: Sequence[Mapping[str, object]],
+    ):
+        """Pide al modelo que charle o que elija una herramienta.
+
+        Raises:
+            OSError: Si Ollama no responde.
+            ErrorRespuestaLLM: Si el JSON no es una decisión válida.
+        """
+        from app.llm.conversacion import (
+            ESQUEMA_DECISION,
+            INSTRUCCIONES,
+            parsear_decision,
+        )
+
+        instrucciones = (
+            INSTRUCCIONES
+            + " Herramientas: "
+            + json.dumps(list(herramientas), ensure_ascii=False)
+        )
+        mensajes = [{"role": "system", "content": instrucciones}]
+        mensajes.extend(
+            {"role": mensaje["role"], "content": mensaje["content"]}
+            for mensaje in historial
+        )
+        solicitud = {
+            "model": self._modelo,
+            "messages": mensajes,
+            "stream": False,
+            "format": ESQUEMA_DECISION,
+            "options": {"temperature": 0.2},
+            "keep_alive": "30m",
+        }
+        request = Request(
+            self._url,
+            data=json.dumps(solicitud, ensure_ascii=False).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urlopen(request, timeout=self._timeout) as response:
+                cuerpo = json.loads(response.read().decode("utf-8"))
+            contenido = cuerpo["message"]["content"]
+            return parsear_decision(json.loads(contenido))
+        except ErrorRespuestaLLM:
+            raise
+        except (KeyError, TypeError, ValueError) as error:
+            raise ErrorRespuestaLLM("Ollama devolvió una decisión inválida.") from error
+
     def _endpoint(self, recurso: str) -> str:
         """Construye otro endpoint de la misma instancia de Ollama."""
         partes = urlsplit(self._url)

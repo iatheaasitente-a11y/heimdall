@@ -166,3 +166,97 @@ CREATE INDEX IF NOT EXISTS idx_recordatorios_evento
     ON recordatorios(evento_id);
 CREATE INDEX IF NOT EXISTS idx_recordatorios_habito
     ON recordatorios(habito_id);
+
+-- Día en celdas de 24 h y memoria por capas. Solo filas nuevas: no altera
+-- tablas anteriores. Cada fila pertenece a un usuario.
+
+CREATE TABLE IF NOT EXISTS dias (
+    id TEXT PRIMARY KEY,
+    usuario_id TEXT NOT NULL,
+    fecha TEXT NOT NULL
+        CHECK (fecha GLOB '????-??-??'),
+    sueno_horas REAL
+        CHECK (sueno_horas IS NULL OR (sueno_horas >= 0 AND sueno_horas <= 24)),
+    animo INTEGER
+        CHECK (animo IS NULL OR animo BETWEEN 1 AND 5),
+    energia INTEGER
+        CHECK (energia IS NULL OR energia BETWEEN 1 AND 5),
+    resumen TEXT NOT NULL DEFAULT '',
+    reflexion TEXT NOT NULL DEFAULT '',
+    UNIQUE (usuario_id, fecha),
+    FOREIGN KEY (usuario_id)
+        REFERENCES usuarios(id)
+        ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS bloques_dia (
+    id TEXT PRIMARY KEY,
+    usuario_id TEXT NOT NULL,
+    fecha TEXT NOT NULL
+        CHECK (fecha GLOB '????-??-??'),
+    hora INTEGER NOT NULL
+        CHECK (hora BETWEEN 0 AND 23),
+    actividad TEXT NOT NULL
+        CHECK (length(trim(actividad)) > 0),
+    categoria TEXT NOT NULL DEFAULT '',
+    animo INTEGER
+        CHECK (animo IS NULL OR animo BETWEEN 1 AND 5),
+    energia INTEGER
+        CHECK (energia IS NULL OR energia BETWEEN 1 AND 5),
+    nota TEXT NOT NULL DEFAULT '',
+    origen TEXT NOT NULL
+        CHECK (origen IN ('voz', 'texto', 'inferido')),
+    UNIQUE (usuario_id, fecha, hora),
+    FOREIGN KEY (usuario_id)
+        REFERENCES usuarios(id)
+        ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS memorias (
+    id INTEGER PRIMARY KEY,
+    usuario_id TEXT NOT NULL,
+    capa TEXT NOT NULL
+        CHECK (capa IN ('episodica', 'semantica', 'reflexion')),
+    texto TEXT NOT NULL
+        CHECK (length(trim(texto)) > 0),
+    creado TEXT NOT NULL
+        CHECK (creado GLOB '????-??-??T??:??:??.??????+00:00'),
+    olvidada INTEGER NOT NULL DEFAULT 0
+        CHECK (olvidada IN (0, 1)),
+    FOREIGN KEY (usuario_id)
+        REFERENCES usuarios(id)
+        ON DELETE CASCADE
+);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS memorias_fts USING fts5(
+    texto,
+    content='memorias',
+    content_rowid='id',
+    tokenize='unicode61 remove_diacritics 2'
+);
+
+CREATE TRIGGER IF NOT EXISTS memorias_fts_insertar
+AFTER INSERT ON memorias
+BEGIN
+    INSERT INTO memorias_fts(rowid, texto) VALUES (new.id, new.texto);
+END;
+
+CREATE TRIGGER IF NOT EXISTS memorias_fts_borrar
+AFTER DELETE ON memorias
+BEGIN
+    INSERT INTO memorias_fts(memorias_fts, rowid, texto)
+    VALUES ('delete', old.id, old.texto);
+END;
+
+CREATE TRIGGER IF NOT EXISTS memorias_fts_actualizar
+AFTER UPDATE ON memorias
+BEGIN
+    INSERT INTO memorias_fts(memorias_fts, rowid, texto)
+    VALUES ('delete', old.id, old.texto);
+    INSERT INTO memorias_fts(rowid, texto) VALUES (new.id, new.texto);
+END;
+
+CREATE INDEX IF NOT EXISTS idx_bloques_dia_usuario_fecha
+    ON bloques_dia(usuario_id, fecha, hora);
+CREATE INDEX IF NOT EXISTS idx_memorias_usuario
+    ON memorias(usuario_id, capa);

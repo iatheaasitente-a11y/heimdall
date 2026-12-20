@@ -20,6 +20,9 @@ services:
       # Ollama corre en la propia máquina (fuera del contenedor).
       HEIMDALL_OLLAMA_URL: ${HEIMDALL_OLLAMA_URL:-http://host.docker.internal:11434}
       HEIMDALL_MODELO_TEXTO: ${HEIMDALL_MODELO_TEXTO:-qwen3:4b}
+      HEIMDALL_OLLAMA_RESPALDO_URL: ${HEIMDALL_OLLAMA_RESPALDO_URL:-}
+      HEIMDALL_MODELO_RESPALDO: ${HEIMDALL_MODELO_RESPALDO:-qwen3:8b}
+      HEIMDALL_HERRAMIENTAS_OFICINA: ${HEIMDALL_HERRAMIENTAS_OFICINA:-0}
       HEIMDALL_LLM_TIMEOUT: ${HEIMDALL_LLM_TIMEOUT:-120}
     extra_hosts:
       - "host.docker.internal:host-gateway"   # en Linux; Docker Desktop (Windows) ya lo trae
