@@ -20,6 +20,7 @@ def crear_agente(
     modo_llm: str | None = None,
     ahora_por_usuario: Callable[[UUID], datetime] | None = None,
     atajos: Callable | None = None,
+    contexto: Callable[[UUID], str] | None = None,
 ) -> AgenteBase:
     """Crea un agente soportado y configura el motor LLM.
 
@@ -41,4 +42,5 @@ def crear_agente(
         ahora_por_usuario,
         atajos=atajos,
         bucle=bucle,
+        contexto=contexto,
     )

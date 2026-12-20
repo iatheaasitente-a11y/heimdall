@@ -326,10 +326,13 @@ def test_respuesta_mayor_de_4096_caracteres_se_fragmenta(entorno):
     fragmentos = [
         json.loads(solicitud.data)["text"]
         for solicitud, _ in transporte.solicitudes
+        if "sendMessage" in solicitud.full_url
     ]
+    assert any("sendChatAction" in solicitud.full_url for solicitud, _ in transporte.solicitudes)
     assert len(fragmentos) == 2
     assert all(len(fragmento) <= 4096 for fragmento in fragmentos)
-    assert "".join(fragmentos) == "Texto: " + "x" * 5000
+    assert "".join(fragmentos) == "X" + "x" * 4999
+    assert "texto:" not in "".join(fragmentos).casefold()
 
 
 def test_formateador_no_expone_json_ni_uuid_de_candidatos(entorno):
@@ -353,6 +356,81 @@ def test_formateador_no_expone_json_ni_uuid_de_candidatos(entorno):
     assert identificador not in texto
     assert '{"' not in texto
     assert "Opciones: Reunión." in texto
+
+
+def test_historial_guarda_el_texto_limpio_y_la_confirmacion_aparte(entorno):
+    _, usuarios, conversaciones, usuario = entorno
+    usuarios.cambiar_preferencia(usuario.id, "telegram_zona_confirmada", True)
+    propuesta = {
+        "ok": False,
+        "error": "¿Borro esa memoria? Responde sí o no.",
+        "confirmacion_pendiente": {
+            "herramienta": "memoria_olvidar",
+            "campos": {"memoria_id": 1, "confirmar": True},
+            "requiere_reconfirmacion": False,
+        },
+    }
+    router = RouterFalso(propuesta)
+    transporte = TransporteFalso()
+    conector = _conector(entorno, router=router, transporte=transporte)
+
+    conector.procesar_actualizacion(_actualizacion(texto="olvida"), 15)
+
+    mensajes = conversaciones.listar_mensajes(
+        usuario.id,
+        conversaciones.listar_conversaciones(usuario.id)[0].id,
+    )
+    asistente = mensajes[-1]
+    assert asistente.rol == RolMensaje.ASISTENTE
+    assert asistente.contenido.startswith("¿Borro")
+    assert "{" not in asistente.contenido
+    assert "mensaje:" not in asistente.contenido.casefold()
+    assert asistente.metadatos["resultado"]["confirmacion_pendiente"]["herramienta"] == (
+        "memoria_olvidar"
+    )
+
+    conector.procesar_actualizacion(_actualizacion(texto="sí"), 15)
+
+    historial = router.llamadas[1][3]
+    internos = [mensaje for mensaje in historial if mensaje.get("interno")]
+    assert "confirmacion_pendiente" in internos[-1]["content"]
+    visibles = [
+        mensaje["content"]
+        for mensaje in historial
+        if not mensaje.get("interno") and mensaje["role"] == "assistant"
+    ]
+    assert visibles
+    assert all("{" not in texto for texto in visibles)
+
+
+def test_el_indicador_de_escritura_no_bloquea_la_respuesta(entorno):
+    _, usuarios, _, _usuario = entorno
+    usuarios.cambiar_preferencia(_usuario.id, "telegram_zona_confirmada", True)
+
+    class Selectivo:
+        def __init__(self):
+            self.solicitudes = []
+
+        def __call__(self, solicitud, timeout):
+            self.solicitudes.append((solicitud, timeout))
+            if "sendChatAction" in solicitud.full_url:
+                raise OSError("rechazado")
+            return b'{"ok":true,"result":[]}'
+
+    transporte = Selectivo()
+    router = RouterFalso()
+    conector = _conector(entorno, router=router, transporte=transporte)
+
+    conector.procesar_actualizacion(_actualizacion(), 15)
+
+    assert router.llamadas
+    textos = [
+        json.loads(solicitud.data)["text"]
+        for solicitud, _ in transporte.solicitudes
+        if "sendMessage" in solicitud.full_url
+    ]
+    assert textos == ["Recibido"]
+    assert "mensaje:" not in textos[0].casefold()
 
 
 def test_rechaza_chats_que_no_son_privados(entorno):

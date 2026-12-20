@@ -297,3 +297,13 @@ class RepositorioMemorias(ABC):
     @abstractmethod
     def olvidar(self, usuario_id: UUID, memoria_id: int) -> bool:
         """Borra la memoria de ese usuario. ``True`` si existía."""
+
+    @abstractmethod
+    def textos(self, usuario_id: UUID, capa: str) -> Sequence[str]:
+        """Devuelve los textos vigentes de una capa, para no duplicarlos."""
+
+    @abstractmethod
+    def recientes(
+        self, usuario_id: UUID, limite: int
+    ) -> Sequence[Mapping[str, object]]:
+        """Hechos vigentes, primero los semánticos y luego los más nuevos."""

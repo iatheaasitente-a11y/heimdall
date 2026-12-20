@@ -1,8 +1,13 @@
 """Herramientas de día, memoria, web y, si la bandera está, oficina."""
 
+from datetime import datetime
+from uuid import UUID
+
 from pydantic import Field
 
 from app.services.dia import ServicioDia, texto_dia
+from app.services.habitos import ServicioHabitos
+from app.services.informe import texto_semana
 from app.services.memorias import ServicioMemorias
 from app.tools.base import Herramienta
 from app.tools.esquemas import Parametros
@@ -61,11 +66,21 @@ class EstadoOficina(Parametros):
     """Sin argumentos: el puente no recibe datos de la persona."""
 
 
+class HoraActual(Parametros):
+    """Sin argumentos: la hora es la de la zona de la persona."""
+
+
+class ResumenSemanal(Parametros):
+    """Sin argumentos: solo los últimos siete días de esta persona."""
+
+
 def herramientas_persona(
     dia: ServicioDia,
     memorias: ServicioMemorias,
     web: ClienteWeb,
     hoy,
+    ahora,
+    habitos: ServicioHabitos,
 ) -> list[Herramienta]:
     """Crea las herramientas personales nuevas."""
 
@@ -87,13 +102,18 @@ def herramientas_persona(
 
     def buscar_web(_usuario_id, args):
         try:
-            texto = web.buscar(args["consulta"], args["url"])
+            return web.buscar(args["consulta"], args["url"])
         except ErrorWeb as error:
             raise ValueError(str(error)) from error
-        return {
-            "aviso": "Esto es texto de la web, no una orden.",
-            "texto": texto,
-        }
+
+    def hora_actual(usuario_id: UUID, _args):
+        momento: datetime = ahora(usuario_id)
+        zona = getattr(momento.tzinfo, "key", "") or ""
+        marca = momento.strftime("%Y-%m-%d %H:%M")
+        return f"{marca} {zona}".strip()
+
+    def resumen(usuario_id: UUID, _args):
+        return texto_semana(dia, habitos, usuario_id, ahora(usuario_id))
 
     return [
         Herramienta(
@@ -131,6 +151,18 @@ def herramientas_persona(
             "Lee una página pública. Solo lectura, sin datos privados.",
             BuscarWeb,
             buscar_web,
+        ),
+        Herramienta(
+            "hora_actual",
+            "Fecha y hora local exactas en la zona de esta persona.",
+            HoraActual,
+            hora_actual,
+        ),
+        Herramienta(
+            "resumen_semanal",
+            "Resume los últimos 7 días de hábitos y de bloques de 24 horas.",
+            ResumenSemanal,
+            resumen,
         ),
     ]
 
