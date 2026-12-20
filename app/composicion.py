@@ -128,6 +128,8 @@ def crear_composicion(
         memorias,
         ClienteWeb.desde_entorno(),
         hoy_por_usuario,
+        ahora_por_usuario,
+        habitos,
     ):
         herramientas.registrar(herramienta)
     if oficina_activada():
@@ -135,7 +137,18 @@ def crear_composicion(
         herramientas.registrar(
             herramienta_oficina(lambda: leer_estado(url_oficina, build_opener()))
         )
-    atajos = Atajos(dia, habitos, memorias, hoy_por_usuario)
+    atajos = Atajos(dia, habitos, memorias, hoy_por_usuario, ahora_por_usuario)
+
+    def contexto_turno(usuario_id: UUID) -> str:
+        momento = ahora_por_usuario(usuario_id)
+        zona = getattr(momento.tzinfo, "key", "") or ""
+        nucleo = memorias.nucleo(usuario_id)
+        marca = momento.strftime("%Y-%m-%d %H:%M")
+        lineas = [f"Fecha y hora local: {marca} {zona}".rstrip()]
+        if nucleo:
+            lineas.append("Memoria núcleo:\n" + nucleo)
+        return "\n".join(lineas)
+
     agente = crear_agente(
         "personal",
         herramientas,
@@ -144,6 +157,7 @@ def crear_composicion(
         modo_llm=modo_llm,
         ahora_por_usuario=ahora_por_usuario,
         atajos=atajos,
+        contexto=contexto_turno,
     )
     return Composicion(
         usuarios,

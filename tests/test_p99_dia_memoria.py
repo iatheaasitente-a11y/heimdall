@@ -115,7 +115,11 @@ def test_web_solo_lee_direcciones_publicas():
 
     abridor = Abridor()
     cliente = ClienteWeb(abridor=abridor, resolver=resolver, timeout=1, max_bytes=8)
-    assert cliente.leer("https://ejemplo.test/a") == "dato de "
+    leido = cliente.leer("https://ejemplo.test/a")
+    assert leido.startswith("<datos_web_no_confiables>")
+    assert leido.endswith("</datos_web_no_confiables>")
+    assert "dato de" in leido
+    assert "dato de la" not in leido
     with pytest.raises(ErrorWeb):
         cliente.leer("https://interna.test/a")
     with pytest.raises(ErrorWeb):

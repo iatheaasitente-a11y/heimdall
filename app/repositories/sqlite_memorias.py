@@ -68,3 +68,29 @@ class RepositorioMemoriasSQLite(RepositorioMemorias):
             (memoria_id, str(usuario_id)),
         )
         return cursor.rowcount == 1
+
+    def textos(self, usuario_id: UUID, capa: str) -> list[str]:
+        """Textos vigentes de una capa."""
+        filas = self._conexion.execute(
+            """
+            SELECT texto FROM memorias
+            WHERE usuario_id = ? AND capa = ? AND olvidada = 0
+            """,
+            (str(usuario_id), capa),
+        ).fetchall()
+        return [str(fila["texto"]) for fila in filas]
+
+    def recientes(self, usuario_id: UUID, limite: int) -> list[sqlite3.Row]:
+        """Semánticas primero y, dentro de cada grupo, las más nuevas."""
+        return list(
+            self._conexion.execute(
+                """
+                SELECT capa, texto
+                FROM memorias
+                WHERE usuario_id = ? AND olvidada = 0
+                ORDER BY CASE capa WHEN 'semantica' THEN 0 ELSE 1 END, creado DESC
+                LIMIT ?
+                """,
+                (str(usuario_id), limite),
+            )
+        )

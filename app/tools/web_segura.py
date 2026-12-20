@@ -2,6 +2,7 @@
 
 import ipaddress
 import os
+import re
 import socket
 from collections.abc import Callable, Mapping
 from urllib.error import HTTPError
@@ -10,7 +11,18 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 _TAILSCALE = ipaddress.ip_network((0x64400000, 10))
 _NOMBRES_LOCALES = {"localhost", "host.docker.internal"}
+_BUSQUEDA_PUBLICA = (
+    "https://api.duckduckgo.com/?format=json&no_html=1&skip_disambig=1"
+)
+_SCRIPT = re.compile(r"(?is)<script\b[^>]*>.*?</script>")
+_ESTILO = re.compile(r"(?is)<style\b[^>]*>.*?</style>")
+_ETIQUETA = re.compile(r"(?s)<[^>]+>")
+_HUECOS = re.compile(r"[ \t]{2,}")
+_LINEAS = re.compile(r"\n{3,}")
 MAX_SALTOS = 2
+_TOPE_BYTES = 65536
+_TOPE_TIMEOUT = 30.0
+_MARCAS = {"1", "true", "si", "sí", "on"}
 
 
 class ErrorWeb(ValueError):
@@ -57,10 +69,14 @@ class ClienteWeb:
             raise ErrorWeb("Los límites de búsqueda no son números.") from error
         if timeout <= 0 or max_bytes <= 0:
             raise ErrorWeb("Los límites de búsqueda deben ser positivos.")
+        endpoint = valores.get("HEIMDALL_BUSQUEDA_URL", "").strip()
+        publica = valores.get("HEIMDALL_BUSQUEDA_PUBLICA", "").strip().casefold()
+        if not endpoint and publica in _MARCAS:
+            endpoint = _BUSQUEDA_PUBLICA
         return cls(
-            timeout=timeout,
-            max_bytes=max_bytes,
-            endpoint=valores.get("HEIMDALL_BUSQUEDA_URL", ""),
+            timeout=min(timeout, _TOPE_TIMEOUT),
+            max_bytes=min(max_bytes, _TOPE_BYTES),
+            endpoint=endpoint,
         )
 
     def buscar(self, consulta: str, url: str | None = None) -> str:
@@ -97,7 +113,8 @@ class ClienteWeb:
                 raise ErrorWeb("La página no respondió a tiempo.") from error
             if len(crudo) > self._max_bytes:
                 crudo = crudo[: self._max_bytes]
-            return crudo.decode("utf-8", errors="replace")
+            texto = crudo.decode("utf-8", errors="replace")
+            return _envolver(_a_texto_plano(texto))
         raise ErrorWeb("Demasiadas redirecciones.")
 
     def _comprobar(self, url: str) -> None:
@@ -120,6 +137,33 @@ class ClienteWeb:
             raise ErrorWeb("No se pudo comprobar la dirección.") from error
         if not direcciones or any(not _publica(ip) for ip in direcciones):
             raise ErrorWeb("La dirección no está permitida.")
+
+
+def _a_texto_plano(html: str) -> str:
+    """Quita script, estilo y etiquetas. No interpreta el HTML."""
+    texto = _SCRIPT.sub(" ", html)
+    texto = _ESTILO.sub(" ", texto)
+    texto = _ETIQUETA.sub(" ", texto)
+    for origen, destino in (
+        ("&nbsp;", " "),
+        ("&amp;", "&"),
+        ("&lt;", "<"),
+        ("&gt;", ">"),
+        ("&quot;", '"'),
+    ):
+        texto = texto.replace(origen, destino)
+    texto = _HUECOS.sub(" ", texto)
+    texto = _LINEAS.sub("\n\n", texto)
+    return texto.strip()
+
+
+_MARCA_DATOS = re.compile(r"(?i)<\s*/?\s*datos_web_no_confiables\b[^>]*>")
+
+
+def _envolver(texto: str) -> str:
+    """Marca el cuerpo como datos. Una página no puede abrir ni cerrar el bloque (ni en mayúsculas ni con espacios)."""
+    limpio = _MARCA_DATOS.sub("", texto)
+    return f"<datos_web_no_confiables>\n{limpio}\n</datos_web_no_confiables>"
 
 
 def _publica(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:

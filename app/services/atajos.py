@@ -5,11 +5,12 @@ from uuid import UUID
 from app.services.dia import ServicioDia, texto_dia
 from app.services.errores import ErrorDeServicio
 from app.services.habitos import ServicioHabitos
+from app.services.informe import texto_exportacion
 from app.services.memorias import MemoriaNoEncontrada, ServicioMemorias
 
 
 class Atajos:
-    """Ejecuta ``/dia``, ``/habitos``, ``/memoria`` y ``/olvida``."""
+    """Ejecuta ``/dia``, ``/habitos``, ``/memoria``, ``/olvida`` y ``/exportar``."""
 
     def __init__(
         self,
@@ -17,12 +18,14 @@ class Atajos:
         habitos: ServicioHabitos,
         memorias: ServicioMemorias,
         hoy,
+        ahora=None,
     ) -> None:
         """Inyecta los servicios y la fecha local de cada persona."""
         self._dia = dia
         self._habitos = habitos
         self._memorias = memorias
         self._hoy = hoy
+        self._ahora = ahora
 
     def __call__(
         self,
@@ -78,6 +81,19 @@ class Atajos:
                     "requiere_reconfirmacion": False,
                 },
             }
+        if nombre == "/exportar":
+            if self._ahora is None:
+                return {"ok": False, "error": "Ahora no puedo exportar."}
+            return {
+                "ok": True,
+                "datos": texto_exportacion(
+                    self._dia,
+                    self._habitos,
+                    self._memorias,
+                    usuario_id,
+                    self._ahora(usuario_id),
+                ),
+            }
         return None
 
 
@@ -89,7 +105,7 @@ def _parsear(texto: str) -> tuple[str, str] | None:
     trozos = linea.split(maxsplit=1)
     nombre = trozos[0].split("@", 1)[0].casefold()
     resto = trozos[1].strip() if len(trozos) > 1 else ""
-    if nombre not in {"/dia", "/habitos", "/memoria", "/olvida"}:
+    if nombre not in {"/dia", "/habitos", "/memoria", "/olvida", "/exportar"}:
         return None
     return nombre, resto
 

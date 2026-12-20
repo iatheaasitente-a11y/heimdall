@@ -3,7 +3,9 @@
 import logging
 from collections.abc import Mapping, Sequence
 
-from app.llm.interfaz import MotorLLM, RespuestaEstructurada
+from app.llm.interfaz import ErrorRespuestaLLM, MotorLLM, RespuestaEstructurada
+
+_FALLOS_PRINCIPAL = (OSError, TimeoutError, ErrorRespuestaLLM, ValueError)
 
 _LOG = logging.getLogger(__name__)
 
@@ -27,7 +29,7 @@ class MotorConRespaldo(MotorLLM):
         historial: Sequence[Mapping[str, str]],
         herramientas: Sequence[Mapping[str, object]],
     ) -> RespuestaEstructurada:
-        """Interpreta con el principal o, si falla la red, con el respaldo."""
+        """Interpreta con el principal o, si falla, con el respaldo."""
         return self._llamar("interpretar", historial, herramientas)
 
     def conversar(
@@ -35,14 +37,17 @@ class MotorConRespaldo(MotorLLM):
         historial: Sequence[Mapping[str, str]],
         herramientas: Sequence[Mapping[str, object]],
     ):
-        """Conversa con el principal o, si falla la red, con el respaldo."""
+        """Conversa con el principal o, si falla, con el respaldo."""
         return self._llamar("conversar", historial, herramientas)
 
     def _llamar(self, metodo: str, *args):
         try:
             return getattr(self._principal, metodo)(*args)
-        except OSError:
-            _LOG.warning("El motor principal no respondió; uso el respaldo.")
+        except _FALLOS_PRINCIPAL as error:
+            _LOG.warning(
+                "El motor principal falló (%s); uso el respaldo.",
+                type(error).__name__,
+            )
             return getattr(self._respaldo, metodo)(*args)
 
 

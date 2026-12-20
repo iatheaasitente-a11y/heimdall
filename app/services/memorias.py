@@ -1,6 +1,7 @@
 """Memoria por capas. Guardar y olvidar piden confirmación."""
 
 import re
+from unicodedata import combining, normalize
 from uuid import UUID
 
 from app.repositories.interfaces import RepositorioMemorias
@@ -48,6 +49,8 @@ class ServicioMemorias:
         limpio = " ".join(texto.split())
         if capa not in _CAPAS or not limpio:
             raise ConsultaMemoriaInvalida("La memoria necesita capa y texto.")
+        if _ya_guardada(self._repositorio.textos(usuario_id, capa), limpio):
+            return {"mensaje": "Eso ya está en la memoria."}
         if not confirmar:
             return {
                 "confirmacion": f"¿Guardo en {capa}: {limpio}? Responde sí o no."
@@ -99,6 +102,39 @@ class ServicioMemorias:
         if not self._repositorio.olvidar(usuario_id, memoria_id):
             raise MemoriaNoEncontrada("No hay una memoria tuya con ese número.")
         return {"id": memoria_id, "olvidada": True}
+
+    def nucleo(self, usuario_id: UUID, limite: int = 8) -> str:
+        """Bloque corto de hechos vigentes. Sin identificadores."""
+        self._usuarios.obtener(usuario_id)
+        tope = max(1, min(int(limite), 12))
+        lineas = []
+        for fila in self._repositorio.recientes(usuario_id, tope):
+            texto = " ".join(str(fila["texto"]).split())
+            if len(texto) > 160:
+                texto = texto[:157] + "..."
+            lineas.append(f"- ({fila['capa']}) {texto}")
+        return "\n".join(lineas)
+
+    def listar(self, usuario_id: UUID, limite: int = 40) -> list[dict[str, object]]:
+        """Lista hechos vigentes del propio usuario, sin identificadores."""
+        self._usuarios.obtener(usuario_id)
+        tope = max(1, min(int(limite), 80))
+        return [
+            {"capa": fila["capa"], "texto": fila["texto"]}
+            for fila in self._repositorio.recientes(usuario_id, tope)
+        ]
+
+
+def _ya_guardada(textos, nuevo: str) -> bool:
+    """Compara sin mayúsculas, acentos ni espacios repetidos."""
+    clave = _normalizar(nuevo)
+    return any(_normalizar(str(texto)) == clave for texto in textos)
+
+
+def _normalizar(texto: str) -> str:
+    plano = normalize("NFKD", texto.casefold())
+    plano = "".join(caracter for caracter in plano if not combining(caracter))
+    return " ".join(plano.split())
 
 
 def _expresion_fts(consulta: str) -> str:

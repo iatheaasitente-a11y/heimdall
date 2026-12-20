@@ -4,11 +4,60 @@ import ipaddress
 import json
 import math
 import os
+import re
 from collections.abc import Mapping, Sequence
 from urllib.parse import urlsplit, urlunsplit
 from urllib.request import Request, urlopen
 
 from app.llm.interfaz import ErrorRespuestaLLM, MotorLLM, RespuestaEstructurada
+
+_CERCA = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE)
+
+
+def _objeto_json(contenido: object) -> object:
+    """Lee el JSON del modelo aunque venga envuelto en texto o en una cerca."""
+    if not isinstance(contenido, str):
+        raise ErrorRespuestaLLM("Ollama devolvió una respuesta inválida.")
+    texto = _CERCA.sub("", contenido.strip())
+    try:
+        return json.loads(texto)
+    except json.JSONDecodeError:
+        objeto = _primer_objeto(texto)
+        if objeto is None:
+            raise ErrorRespuestaLLM("Ollama devolvió una respuesta inválida.") from None
+        try:
+            return json.loads(objeto)
+        except json.JSONDecodeError as error:
+            raise ErrorRespuestaLLM("Ollama devolvió una respuesta inválida.") from error
+
+
+def _primer_objeto(texto: str) -> str | None:
+    """Recorta el primer objeto JSON, respetando cadenas y escapes."""
+    inicio = texto.find("{")
+    if inicio < 0:
+        return None
+    profundidad = 0
+    en_cadena = False
+    escape = False
+    for indice in range(inicio, len(texto)):
+        caracter = texto[indice]
+        if en_cadena:
+            if escape:
+                escape = False
+            elif caracter == "\\":
+                escape = True
+            elif caracter == '"':
+                en_cadena = False
+            continue
+        if caracter == '"':
+            en_cadena = True
+        elif caracter == "{":
+            profundidad += 1
+        elif caracter == "}":
+            profundidad -= 1
+            if profundidad == 0:
+                return texto[inicio : indice + 1]
+    return None
 
 
 class MotorOllama(MotorLLM):
@@ -204,7 +253,7 @@ class MotorOllama(MotorLLM):
             with urlopen(request, timeout=self._timeout) as response:
                 cuerpo = json.loads(response.read().decode("utf-8"))
             contenido = cuerpo["message"]["content"]
-            datos = json.loads(contenido)
+            datos = _objeto_json(contenido)
             if not isinstance(datos, dict) or set(datos) != {
                 "intencion",
                 "campos",
@@ -262,7 +311,7 @@ class MotorOllama(MotorLLM):
             with urlopen(request, timeout=self._timeout) as response:
                 cuerpo = json.loads(response.read().decode("utf-8"))
             contenido = cuerpo["message"]["content"]
-            return parsear_decision(json.loads(contenido))
+            return parsear_decision(_objeto_json(contenido))
         except ErrorRespuestaLLM:
             raise
         except (KeyError, TypeError, ValueError) as error:
