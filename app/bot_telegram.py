@@ -11,6 +11,8 @@ Todo se lee del entorno; el repo no guarda tokens ni identificadores:
   ``data/heimdall.sqlite3``.
 - ``HEIMDALL_LLM`` / ``HEIMDALL_OLLAMA_URL`` (opcional): motor de lenguaje. Si
   Ollama no responde al arrancar, el bot funciona solo con reglas.
+- ``HEIMDALL_VOZ_URL`` (opcional, P95): servicio de voz local (``http://voz:8770``).
+  Con él, entiende notas de voz y contesta también con voz; sin él, solo texto.
 
 Responde a los mensajes y envía los recordatorios cuando toca. Se detiene con
 Ctrl+C.
@@ -32,6 +34,7 @@ from app.llm.ollama import MotorOllama
 from app.services.errores import UsuarioNoEncontrado
 from app.telegram.conector import ConectorTelegram
 from app.telegram.configuracion import ConfiguracionTelegram
+from app.telegram.voz import ClienteVoz
 
 _REGISTRO = logging.getLogger(__name__)
 
@@ -90,6 +93,7 @@ def ejecutar_bot(
     reloj: Callable[[], datetime] = lambda: datetime.now(UTC),
     vueltas: int | None = None,
     transporte=None,
+    voz: ClienteVoz | None = None,
     pausar: Callable[[float], None] = time.sleep,
     espera: int = ESPERA_LARGA,
 ) -> None:
@@ -121,6 +125,7 @@ def ejecutar_bot(
             pausar_error=lambda: pausar(PAUSA_TRAS_ERROR),
             recordatorios=aplicacion.recordatorios,
             transporte=transporte,
+            voz=voz,
         )
         hechas = 0
         while vueltas is None or hechas < vueltas:
@@ -155,7 +160,7 @@ def main() -> int:
         return 2
     print("Heimdall escuchando en Telegram. Ctrl+C para parar.")
     try:
-        ejecutar_bot(configuracion, usuario_id, database, motor=motor)
+        ejecutar_bot(configuracion, usuario_id, database, motor=motor, voz=ClienteVoz.desde_entorno())
     except ErrorArranque as error:
         print(f"No se puede arrancar Heimdall en Telegram: {error}", file=sys.stderr)
         return 2
