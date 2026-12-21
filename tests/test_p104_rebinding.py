@@ -103,3 +103,59 @@ def test_abridor_sin_proxies_y_con_conexion_fijada():
     assert "_HTTPSFijado" in tipos
     proxies = [h for h in abridor.handlers if type(h).__name__ == "ProxyHandler"]
     assert all(not h.proxies for h in proxies)
+
+
+def test_el_timeout_llega_a_create_connection(monkeypatch):
+    vistos = []
+
+    def conectar(direccion, timeout=None, *args):
+        vistos.append(timeout)
+        return object()
+
+    monkeypatch.setattr(socket, "create_connection", conectar)
+    ws._ConexionFijada("ejemplo.com", ips=(PUBLICA,), timeout=7, context=_Contexto()).connect()
+    assert vistos == [7]
+
+
+def test_http_se_corta_antes_de_resolver_y_de_conectar():
+    def resolver(host, puerto):
+        raise AssertionError("no debe resolver")
+
+    class _Abridor:
+        def open(self, *a, **k):
+            raise AssertionError("no debe abrir")
+
+    for url in ("http://ejemplo.com/", "ftp://ejemplo.com/"):
+        with pytest.raises(ws.ErrorWeb):
+            ws.ClienteWeb(abridor=_Abridor(), resolver=resolver).leer(url)
+
+
+def test_el_abridor_no_abre_http_aunque_se_colara(monkeypatch):
+    from urllib.error import URLError
+
+    def no_conectar(*a, **k):
+        raise AssertionError("no debe abrir socket")
+
+    monkeypatch.setattr(socket, "create_connection", no_conectar)
+    with pytest.raises(URLError):
+        ws._abridor_fijado((PUBLICA,)).open("http://ejemplo.com/", timeout=3)
+
+
+def test_https_open_usa_la_conexion_fijada_con_el_contexto(monkeypatch):
+    from urllib.request import Request
+
+    capturado = {}
+    manejador = ws._HTTPSFijado((PUBLICA,))
+
+    def do_open(fabrica, req, **kw):
+        capturado["conexion"] = fabrica("ejemplo.com", timeout=4, **kw)
+        return "respuesta"
+
+    monkeypatch.setattr(manejador, "do_open", do_open)
+    assert manejador.https_open(Request("https://ejemplo.com/")) == "respuesta"
+    conexion = capturado["conexion"]
+    assert isinstance(conexion, ws._ConexionFijada)
+    assert conexion._ips == (PUBLICA,)
+    assert conexion.timeout == 4
+    assert conexion._context is manejador._context
+    assert conexion._context.verify_mode.name == "CERT_REQUIRED" and conexion._context.check_hostname

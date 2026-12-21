@@ -12,9 +12,10 @@ import re
 import socket
 import ssl
 from collections.abc import Callable, Mapping
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit, urlunsplit
 from urllib.request import (
+    HTTPHandler,
     HTTPRedirectHandler,
     HTTPSHandler,
     ProxyHandler,
@@ -91,9 +92,17 @@ class _HTTPSFijado(HTTPSHandler):
         return self.do_open(fabrica, req, context=self._context)
 
 
+class _SinHTTP(HTTPHandler):
+    """``http://`` nunca conecta (``_comprobar`` ya lo rechaza; esto es la segunda puerta)."""
+
+    def http_open(self, req):
+        """Rechaza sin abrir ningún socket."""
+        raise URLError("solo https")
+
+
 def _abridor_fijado(ips: tuple[str, ...]):
-    """Abridor sin proxies, sin redirecciones automáticas y con la conexión fijada a ``ips``."""
-    return build_opener(ProxyHandler({}), _SinSeguir, _HTTPSFijado(ips))
+    """Abridor sin proxies, sin http, sin redirecciones automáticas y con la conexión fijada a ``ips``."""
+    return build_opener(ProxyHandler({}), _SinSeguir, _SinHTTP, _HTTPSFijado(ips))
 
 
 class ClienteWeb:
