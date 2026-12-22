@@ -1,12 +1,12 @@
 """Conector de texto (y notas de voz, P95) con Telegram Bot API y transporte inyectable."""
 
 import json
-import os
 import logging
 import math
+import os
 import re
 from collections.abc import Callable, Mapping
-from datetime import date
+from datetime import UTC, date, datetime
 from typing import Protocol
 from urllib.error import HTTPError
 from urllib.parse import quote
@@ -17,10 +17,13 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from app.agents.router import Router
 from app.domain.message import Conversacion, RolMensaje
 from app.domain.relations import ROLES_MODELO
+from app.services.checkins import Checkins
 from app.services.conversaciones import ServicioConversaciones
+from app.services.metricas_privadas import EmisorMetricas
 from app.services.recordatorios import ServicioRecordatorios
 from app.services.usuarios import ServicioUsuarios
 from app.telegram.configuracion import ConfiguracionTelegram, normalizar_chat_id
+from app.telegram.menu import Menu, callback_valido
 from app.telegram.voz import MAX_AUDIO, MAX_SEGUNDOS, ClienteVoz, ErrorVoz
 
 _LOG = logging.getLogger(__name__)
@@ -36,6 +39,15 @@ _CLAVES_ENVOLTORIO = {"mensaje", "respuesta", "confirmacion", "aviso", "texto"}
 _PREFIJO_TECNICO = re.compile(
     r"(?im)^[ \t]*(?:mensaje|respuesta|confirmacion|aviso|texto)[ \t]*:[ \t]*"
 )
+_ETAPA_METRICA = {
+    "recordatorio": "recordatorio",
+    "recordatorios": "recordatorio",
+    "consulta": "consulta",
+    "actualización": "actualizacion",
+    "reversión": "reversion",
+    "checkin": "checkin",
+    "metricas": "metricas",
+}
 Transporte = Callable[[Request, float], bytes]
 SIN_VOZ = "🎙️ Las notas de voz aún no están activas. Escríbemelo, por favor."
 NO_TE_ENTIENDO = "🎙️ No he podido entender la nota de voz ({motivo}). ¿Me lo escribes?"
@@ -77,6 +89,13 @@ class ConectorTelegram:
         transporte: Transporte | None = None,
         voz: ClienteVoz | None = None,
         avisar_sano: Callable[[], None] | None = None,
+        agenda=None,
+        habitos=None,
+        objetivos=None,
+        dia=None,
+        repositorio_dia=None,
+        reloj: Callable[[], datetime] | None = None,
+        metricas: EmisorMetricas | None = None,
     ) -> None:
         """Inyecta configuración, servicios y ciclo transaccional por actualización.
 
@@ -111,6 +130,10 @@ class ConectorTelegram:
         self._recordatorios = recordatorios
         self._transporte = _transporte_urllib if transporte is None else transporte
         self._voz = voz
+        self._reloj = (lambda: datetime.now(UTC)) if reloj is None else reloj
+        self._menu = Menu(usuarios, dia, agenda, habitos, objetivos)
+        self._checkins = None if repositorio_dia is None else Checkins(usuarios, repositorio_dia)
+        self._metricas = EmisorMetricas() if metricas is None else metricas
         self._por_voz = False
         self._offset: int | None = None
         self._habilitado = bool(
@@ -136,7 +159,7 @@ class ConectorTelegram:
         _validar_esperas(espera, timeout_http)
         parametros: dict[str, object] = {
             "timeout": espera,
-            "allowed_updates": ["message"],
+            "allowed_updates": ["message", "callback_query"],
         }
         if self._offset is not None:
             parametros["offset"] = self._offset
@@ -170,6 +193,10 @@ class ConectorTelegram:
         if not self._habilitado:
             return
         _validar_timeout_http(timeout_http)
+        consulta = actualizacion.get("callback_query")
+        if isinstance(consulta, dict):
+            self._procesar_boton(consulta, timeout_http)
+            return
         mensaje = actualizacion.get("message")
         if not isinstance(mensaje, dict):
             return
@@ -198,6 +225,17 @@ class ConectorTelegram:
                 return
         self._por_voz = isinstance(nota, dict)
         try:
+            # Primero el check-in: una orden (también /menu) cierra la pregunta abierta y sigue.
+            if self._checkins is not None:
+                respuesta = self._checkins.texto(usuario, texto.strip(), self._reloj())
+                if respuesta is not None:
+                    self._enviar_texto(chat_id, respuesta, timeout_http)
+                    return
+            orden = texto.strip().split()[0].lower().split("@", 1)[0]
+            if orden == "/menu":
+                mensaje_menu, teclado = self._menu.abrir(usuario, self._reloj())
+                self._enviar_texto(chat_id, mensaje_menu, timeout_http, teclado)
+                return
             self._atender(chat_id, usuario_id, usuario, texto.strip(), timeout_http)
         finally:
             self._por_voz = False
@@ -287,11 +325,19 @@ class ConectorTelegram:
         while self._habilitado and not detener():
             try:
                 self.enviar_recordatorios_vencidos(timeout_http)
-            except Exception as error:
+            except Exception as error:  # noqa: BLE001 - un recordatorio no puede tumbar el bucle
                 self._registrar_error("recordatorios", error)
             try:
+                self._lanzar_checkins(timeout_http)
+            except Exception as error:  # noqa: BLE001 - un check-in no puede tumbar el bucle
+                self._registrar_error("checkin", error)
+            try:
+                self._metricas.escribir_si_toca(self._reloj().timestamp())
+            except Exception as error:  # noqa: BLE001 - el emisor no puede tumbar el bucle
+                self._registrar_error("metricas", error)
+            try:
                 actualizaciones = self.obtener_actualizaciones(espera, timeout_http)
-            except Exception as error:
+            except Exception as error:  # noqa: BLE001 - un corte de red no puede tumbar el bucle
                 self._registrar_error("consulta", error)
                 self._pausar_error()
                 continue
@@ -301,10 +347,10 @@ class ConectorTelegram:
                     update_id = _validar_update_id(actualizacion)
                     self.procesar_actualizacion(actualizacion, timeout_http)
                     self._confirmar()
-                except Exception as error:
+                except Exception as error:  # noqa: BLE001 - un mensaje malo no puede tumbar el bucle
                     try:
                         self._revertir()
-                    except Exception as error_reversion:
+                    except Exception as error_reversion:  # noqa: BLE001 - la reversión también se aísla
                         self._registrar_error("reversión", error_reversion)
                         raise ErrorTelegram(
                             "No se pudo revertir la actualización de Telegram."
@@ -317,14 +363,74 @@ class ConectorTelegram:
             if sano:
                 self._avisar_sano()
 
-    @staticmethod
-    def _registrar_error(etapa: str, error: Exception) -> None:
+    def _registrar_error(self, etapa: str, error: Exception) -> None:
         """Registra solo la etapa y el tipo, nunca mensajes potencialmente sensibles."""
         _LOG.error(
             "Error de Telegram durante %s (%s).",
             etapa,
             type(error).__name__,
         )
+        if "timeout" in type(error).__name__.lower():
+            self._metricas.anotar("ollama_timeout")
+            return
+        self._metricas.anotar("tool_errors", _ETAPA_METRICA.get(etapa, "herramienta"))
+
+    def _lanzar_checkins(self, timeout_http: float) -> None:
+        """Manda la pregunta de mañana o de noche si hoy todavía no se ha hecho."""
+        if self._checkins is None:
+            return
+        ahora = self._reloj()
+        for chat_id, usuario_id in self._chat_a_usuario.items():
+            usuario = self._usuarios.obtener(usuario_id)
+            if not usuario.activo:
+                continue
+            aviso = self._checkins.aviso_si_toca(usuario, ahora)
+            if aviso is None:
+                continue
+            texto, teclado = aviso
+            self._enviar_texto(chat_id, texto, timeout_http, teclado)
+
+    def _procesar_boton(self, consulta: Mapping[str, object], timeout_http: float) -> None:
+        """Cierra el reloj de Telegram y abre la pantalla del botón, si es válido."""
+        callback_id = consulta.get("id")
+        if isinstance(callback_id, str) and callback_id:
+            try:
+                self._solicitar(
+                    "answerCallbackQuery",
+                    {"callback_query_id": callback_id},
+                    timeout_http,
+                )
+            except ErrorTelegram:
+                return
+        mensaje = consulta.get("message")
+        if not isinstance(mensaje, dict):
+            return
+        chat = mensaje.get("chat")
+        if not isinstance(chat, dict) or chat.get("type") != "private":
+            return
+        chat_id = _id_desde_actualizacion(chat.get("id"))
+        if (
+            chat_id is None
+            or chat_id not in self._configuracion.chat_ids
+            or chat_id not in self._chat_a_usuario
+        ):
+            return
+        dato = consulta.get("data")
+        if not callback_valido(dato):
+            return
+        usuario_id = self._chat_a_usuario[chat_id]
+        usuario = self._usuarios.obtener(usuario_id)
+        if not usuario.activo:
+            return
+        ahora = self._reloj()
+        if isinstance(dato, str) and dato.startswith("chk:") and self._checkins is not None:
+            texto, teclado = self._checkins.boton(usuario, dato, ahora)
+        else:
+            resultado = self._menu.pulsar(usuario, str(dato), ahora)
+            if resultado is None:
+                return
+            texto, teclado = resultado
+        self._enviar_texto(chat_id, texto, timeout_http, teclado)
 
     def _confirmar_zona_y_procesar(
         self,
@@ -547,13 +653,19 @@ class ConectorTelegram:
         except (ErrorTelegram, OSError, ValueError):
             return
 
-    def _enviar_texto(self, chat_id: str, texto: str, timeout_http: float) -> None:
-        for fragmento in _trocear(texto, _MAX_CARACTERES):
-            self._solicitar(
-                "sendMessage",
-                {"chat_id": int(chat_id), "text": fragmento},
-                timeout_http,
-            )
+    def _enviar_texto(
+        self,
+        chat_id: str,
+        texto: str,
+        timeout_http: float,
+        reply_markup: dict | None = None,
+    ) -> None:
+        trozos = list(_trocear(texto, _MAX_CARACTERES))
+        for indice, fragmento in enumerate(trozos):
+            parametros: dict[str, object] = {"chat_id": int(chat_id), "text": fragmento}
+            if reply_markup is not None and indice == 0:
+                parametros["reply_markup"] = reply_markup
+            self._solicitar("sendMessage", parametros, timeout_http)
 
     def _obtener_conversacion(self, usuario_id: UUID) -> Conversacion:
         conversaciones = self._conversaciones.listar_conversaciones(

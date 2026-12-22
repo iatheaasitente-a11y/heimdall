@@ -52,6 +52,10 @@ class Composicion:
     recordatorios: ServicioRecordatorios
     dia: ServicioDia
     memorias: ServicioMemorias
+    agenda: ServicioAgenda | None = None
+    habitos: ServicioHabitos | None = None
+    objetivos: ServicioObjetivos | None = None
+    repositorio_dia: RepositorioDiaSQLite | None = None
 
 
 def crear_composicion(
@@ -117,7 +121,8 @@ def crear_composicion(
     def hoy_por_usuario(usuario_id: UUID) -> date:
         return ahora_por_usuario(usuario_id).date()
 
-    dia = ServicioDia(usuarios, RepositorioDiaSQLite(conexion))
+    repositorio_dia = RepositorioDiaSQLite(conexion)
+    dia = ServicioDia(usuarios, repositorio_dia)
     memorias = ServicioMemorias(
         usuarios,
         RepositorioMemoriasSQLite(conexion),
@@ -167,4 +172,8 @@ def crear_composicion(
         recordatorios,
         dia,
         memorias,
+        agenda,
+        habitos,
+        objetivos,
+        repositorio_dia,
     )

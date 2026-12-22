@@ -146,6 +146,12 @@ def ejecutar_bot(
             transporte=transporte,
             voz=voz,
             avisar_sano=espera_corte.reiniciar,
+            agenda=aplicacion.agenda,
+            habitos=aplicacion.habitos,
+            objetivos=aplicacion.objetivos,
+            dia=aplicacion.dia,
+            repositorio_dia=aplicacion.repositorio_dia,
+            reloj=reloj,
         )
         hechas = 0
         while vueltas is None or hechas < vueltas:
