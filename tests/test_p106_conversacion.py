@@ -211,12 +211,15 @@ def test_las_12_de_lectura_existen_y_no_son_destructivas(monkeypatch):
     assert HERRAMIENTAS_LECTURA - opcionales <= nombres
     assert not HERRAMIENTAS_LECTURA & _HERRAMIENTAS_DESTRUCTIVAS
     for nombre in HERRAMIENTAS_LECTURA:
-        assert not nombre.endswith(("_crear", "_cancelar", "_anotar", "_guardar"))
+        assert not nombre.endswith(
+            ("_crear", "_cancelar", "_anotar", "_guardar", "_olvidar", "_pausar", "_reanudar",
+             "_reprogramar", "_completar_evento", "_registrar_progreso", "_actualizar_progreso", "_programar")
+        )
 
 
 def test_pasos_y_mensajes_recientes():
-    assert 4 <= PASOS_CONVERSACION <= 5
-    assert 16 <= MENSAJES_RECIENTES <= 20
+    assert PASOS_CONVERSACION == 5
+    assert MENSAJES_RECIENTES == 20
     historial = [{"role": "system", "content": "contexto"}] + [
         {"role": "user", "content": str(numero)} for numero in range(30)
     ]
@@ -290,3 +293,32 @@ def test_identidades_separadas(monkeypatch):
     assert "No eres Heimdall" in sistema_hermes
     assert "Eres Heimdall" not in sistema_hermes
     assert instrucciones_sistema("hermes") == sistema_hermes
+
+
+@pytest.mark.parametrize(
+    ("nombre", "campos"),
+    [
+        ("memoria_olvidar", {"memoria_id": "00000000-0000-0000-0000-000000000001"}),
+        ("agenda_cancelar_evento", {"evento_id": "00000000-0000-0000-0000-000000000002"}),
+    ],
+)
+def test_una_tool_call_destructiva_pide_confirmacion_y_no_se_ejecuta(nombre, campos):
+    """Grok (P84): ni el tools nativo ni el parseo flexible saltan la confirmación."""
+    ejecutadas = []
+
+    clave = next(iter(campos))
+    esquema = type("_Uno", (Parametros,), {"__annotations__": {clave: str}})
+
+    registro = RegistroHerramientas()
+    registro.registrar(
+        Herramienta(nombre, "borra", esquema, lambda _u, a: ejecutadas.append(a) or "hecho")
+    )
+    decision = decision_de_mensaje(
+        {"tool_calls": [{"function": {"name": nombre, "arguments": json.dumps(campos)}}]}
+    )
+    motor = _Motor([decision])
+    agente = AgentePersonal(registro, bucle=BucleConversacional(motor, registro))
+    salida = agente.procesar(uuid4(), uuid4(), "bórralo")
+    assert ejecutadas == []
+    assert salida["ok"] is False
+    assert salida["confirmacion_pendiente"]["herramienta"] == nombre
