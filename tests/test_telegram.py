@@ -173,7 +173,7 @@ def test_get_updates_hace_long_poll_sin_avanzar_offset_antes_de_procesar(entorno
     assert primera.full_url.endswith("/getUpdates")
     assert json.loads(primera.data) == {
         "timeout": 10,
-        "allowed_updates": ["message"],
+        "allowed_updates": ["message", "callback_query"],
     }
     assert "offset" not in json.loads(segunda.data)
     assert all(timeout == 15 for _, timeout in transporte.solicitudes)

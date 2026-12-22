@@ -31,6 +31,16 @@ class RepositorioDiaSQLite(RepositorioDia):
         )
         return dia_id
 
+    def obtener_dia(self, usuario_id: UUID, fecha: str) -> sqlite3.Row | None:
+        """Devuelve la fila del día, o None si todavía no existe."""
+        return self._conexion.execute(
+            """
+            SELECT resumen, reflexion, sueno_horas, animo, energia
+            FROM dias WHERE usuario_id = ? AND fecha = ?
+            """,
+            (str(usuario_id), fecha),
+        ).fetchone()
+
     def anotar_bloque(
         self,
         usuario_id: UUID,

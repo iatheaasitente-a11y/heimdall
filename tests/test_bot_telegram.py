@@ -101,9 +101,10 @@ def test_una_vuelta_envia_recordatorios_vencidos_y_los_marca(base):
         vueltas=1, transporte=transporte, pausar=lambda _s: None, espera=1,
     )
 
-    assert transporte.enviados == [
-        ("sendMessage", {"chat_id": "123", "text": "Recordatorio: regar las plantas"})
-    ]
+    textos = [cuerpo["text"] for metodo, cuerpo in transporte.enviados if metodo == "sendMessage"]
+    assert "Recordatorio: regar las plantas" in textos
+    assert any(texto.startswith("¿Cómo amaneces?") for texto in textos)
+    assert len(textos) == 2
     transporte2 = Transporte()
     bot_telegram.ejecutar_bot(
         _configuracion(), usuario_id, ruta,
@@ -127,9 +128,10 @@ def test_una_vuelta_responde_a_un_mensaje_del_chat_permitido(base):
     )
 
     respuestas = [cuerpo for metodo, cuerpo in transporte.enviados if metodo == "sendMessage"]
-    assert len(respuestas) == 1
-    assert respuestas[0]["chat_id"] == "123"
-    assert "zona horaria" in respuestas[0]["text"]  # primer uso: pide la zona
+    assert len(respuestas) == 2
+    assert {cuerpo["chat_id"] for cuerpo in respuestas} == {"123"}
+    assert any("zona horaria" in cuerpo["text"] for cuerpo in respuestas)
+    assert any(cuerpo["text"].startswith("¿Cómo amaneces?") for cuerpo in respuestas)
 
 
 def test_usuario_inexistente_no_arranca(base):
