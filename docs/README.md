@@ -59,6 +59,7 @@ guardan claves ni datos personales en el repo; la base de datos vive en
 | `HEIMDALL_BUSQUEDA_TIMEOUT` | Segundos máximos de esa lectura | `5` |
 | `HEIMDALL_BUSQUEDA_MAX_BYTES` | Bytes máximos leídos | `16384` |
 | `HEIMDALL_LLM_TIMEOUT` | Segundos máximos por consulta a Ollama | `10` |
+| `HEIMDALL_ASISTENTE` | Quién habla: `heimdall` o `hermes` (cada uno con su identidad; otro valor = `heimdall`) | `heimdall` |
 | `HEIMDALL_USUARIO_ID` | Usuario del modo agente y de Telegram | — |
 | `HEIMDALL_DATABASE` | Base SQLite (modo agente y Telegram) | `data/heimdall.sqlite3` |
 | `TELEGRAM_BOT_TOKEN` | Token del bot de Telegram | — |
