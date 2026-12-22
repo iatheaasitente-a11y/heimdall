@@ -163,6 +163,42 @@ class TestCheckins(unittest.TestCase):
         self.assertEqual(fila["reflexion"], "Aprendí a probar")
         self.assertIsNone(checkins.aviso_si_toca(usuarios.obtener(usuario.id), ahora))
 
+    def test_una_orden_cierra_el_checkin_y_no_se_traga(self):
+        """Revisión P84 (Claude): tras la pregunta de la noche, /menu u otra orden siguen su camino."""
+        conexion, usuarios, usuario = _entorno()
+        dias = RepositorioDiaSQLite(conexion)
+        checkins = Checkins(usuarios, dias)
+        ahora = datetime(2026, 12, 22, 21, 10, tzinfo=MADRID)
+        usuarios.cambiar_preferencia(usuario.id, "checkin_manana_fecha", "2026-12-22")
+        checkins.aviso_si_toca(usuarios.obtener(usuario.id), ahora)
+        self.assertIsNone(checkins.texto(usuario, "/menu", ahora))
+        self.assertEqual(usuarios.obtener(usuario.id).preferencias["checkin_espera"], "")
+        self.assertIsNone(checkins.texto(usuario, "¿qué tengo mañana?", ahora))   # ya no se guarda como resumen
+        self.assertIsNone(dias.obtener_dia(usuario.id, "2026-12-22"))
+
+    def test_saltar_cierra_el_checkin_sin_anotar(self):
+        conexion, usuarios, usuario = _entorno()
+        dias = RepositorioDiaSQLite(conexion)
+        checkins = Checkins(usuarios, dias)
+        ahora = datetime(2026, 12, 22, 21, 10, tzinfo=MADRID)
+        usuarios.cambiar_preferencia(usuario.id, "checkin_manana_fecha", "2026-12-22")
+        aviso = checkins.aviso_si_toca(usuarios.obtener(usuario.id), ahora)
+        self.assertIn("saltar", aviso[0])
+        self.assertEqual(checkins.texto(usuario, "Saltar", ahora), "Vale, lo dejamos para otro día.")
+        self.assertIsNone(dias.obtener_dia(usuario.id, "2026-12-22"))
+        self.assertIsNone(checkins.aviso_si_toca(usuarios.obtener(usuario.id), ahora))   # no se repite hoy
+
+    def test_hermes_no_se_presenta_como_heimdall(self):
+        from unittest import mock
+
+        from app.services.preferencias import nombre_bot
+
+        with mock.patch.dict("os.environ", {"HEIMDALL_ASISTENTE": "hermes"}):
+            self.assertEqual(nombre_bot({}), "Hermes")
+            self.assertEqual(nombre_bot({"nombre_bot": "Nube"}), "Nube")
+        with mock.patch.dict("os.environ", {"HEIMDALL_ASISTENTE": ""}):
+            self.assertEqual(nombre_bot({}), "Heimdall")
+
     def test_el_nombre_del_bot_cabe_en_una_linea(self):
         conexion, usuarios, usuario = _entorno()
         checkins = Checkins(usuarios, RepositorioDiaSQLite(conexion))

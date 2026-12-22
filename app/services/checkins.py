@@ -2,6 +2,9 @@
 
 from app.services.preferencias import nombre_valido
 
+# Respuestas que cierran la pregunta del check-in sin anotar nada.
+SALTAR = frozenset({"saltar", "salta", "omitir", "luego", "ahora no", "no", "cancelar"})
+
 
 def _hora(valor: object, defecto: int) -> int:
     if isinstance(valor, bool) or not isinstance(valor, int):
@@ -43,7 +46,7 @@ class Checkins:
             if not resumen.strip():
                 self._pref(usuario.id, "checkin_noche_fecha", fecha)
                 self._pref(usuario.id, "checkin_espera", "resumen")
-                return "¿Cómo fue el día? Una frase.", None
+                return "¿Cómo fue el día? Una frase (o «saltar»).", None
             self._pref(usuario.id, "checkin_noche_fecha", fecha)
         return None
 
@@ -63,6 +66,14 @@ class Checkins:
         if espera not in {"resumen", "reflexion", "nombre"}:
             return None
         limpio = " ".join(texto.split())
+        if limpio.startswith("/"):
+            # Una orden (/menu, /dia…) cierra la pregunta abierta y sigue su camino normal: no se traga.
+            self._pref(usuario.id, "checkin_espera", "")
+            return None
+        if limpio.lower().strip(".!¡ ") in SALTAR:
+            self._pref(usuario.id, "checkin_espera", "")
+            self._pref(usuario.id, "checkin_borrador_resumen", "")
+            return "Vale, lo dejamos para otro día."
         if espera == "nombre":
             nombre = nombre_valido(texto)
             if nombre is None:
