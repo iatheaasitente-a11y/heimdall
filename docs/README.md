@@ -10,6 +10,7 @@ lenguaje interpreta y explica; Python calcula; SQLite conserva los datos.
 | [arquitectura.md](arquitectura.md) | Capas, flujo de una petición, reglas |
 | [decisiones.md](decisiones.md) | Decisiones de diseño y motivos |
 | [hoja-de-ruta.md](hoja-de-ruta.md) | Qué falta y qué revisar |
+| [hoja-de-ruta-bots-2026-12.md](hoja-de-ruta-bots-2026-12.md) | Hoja de ruta dic 2026: `/menu`, personalización, voz, check-ins y métricas sin PII |
 | [mejoras-agenda.md](mejoras-agenda.md) | Mejoras de la agenda y sus tests |
 | [sesiones/](sesiones/README.md) | Registro de cada sesión de trabajo |
 | [historico/dominio.md](historico/dominio.md) | Clases, campos y métodos |
@@ -58,6 +59,7 @@ guardan claves ni datos personales en el repo; la base de datos vive en
 | `HEIMDALL_BUSQUEDA_TIMEOUT` | Segundos máximos de esa lectura | `5` |
 | `HEIMDALL_BUSQUEDA_MAX_BYTES` | Bytes máximos leídos | `16384` |
 | `HEIMDALL_LLM_TIMEOUT` | Segundos máximos por consulta a Ollama | `10` |
+| `HEIMDALL_ASISTENTE` | Quién habla: `heimdall` o `hermes` (cada uno con su identidad; otro valor = `heimdall`) | `heimdall` |
 | `HEIMDALL_USUARIO_ID` | Usuario del modo agente y de Telegram | — |
 | `HEIMDALL_DATABASE` | Base SQLite (modo agente y Telegram) | `data/heimdall.sqlite3` |
 | `TELEGRAM_BOT_TOKEN` | Token del bot de Telegram | — |

@@ -10,10 +10,34 @@ MENSAJE_DEGRADADO = (
     "Ahora no llego al modelo. Sigo aquí: puedes usar /dia, /habitos, "
     "/memoria, /exportar o /olvida, o decirme la hora y qué estabas haciendo."
 )
+# Herramientas que solo leen: el modelo recibe su resultado y lo resume con sus
+# palabras (en vez de mandar la salida cruda al chat).
 HERRAMIENTAS_LECTURA = frozenset(
-    {"web_buscar", "memoria_buscar", "dia_ver", "resumen_semanal", "hora_actual"}
+    {
+        "web_buscar",
+        "memoria_buscar",
+        "dia_ver",
+        "resumen_semanal",
+        "hora_actual",
+        # P106: las 12 que faltaban
+        "habitos_listar",
+        "habitos_progreso_del_dia",
+        "habitos_racha",
+        "agenda_proximo_evento",
+        "agenda_huecos_libres",
+        "agenda_consultar_evento",
+        "agenda_eventos_del_dia",
+        "objetivos_listar",
+        "recordatorios_listar",
+        "recordatorios_pendientes_del_dia",
+        "resumen_del_dia",
+        "nba_consultar",
+        # solo existe si HEIMDALL_HERRAMIENTAS_OFICINA=1; también es de lectura
+        "oficina_estado",
+    }
 )
-PASOS_CONVERSACION = 3
+PASOS_CONVERSACION = 5
+MENSAJES_RECIENTES = 20
 SIN_SINTESIS = (
     "He consultado los datos, pero no he podido resumirlos ahora. "
     "Prueba de nuevo o usa /dia, /habitos, /memoria o /exportar."
@@ -21,7 +45,7 @@ SIN_SINTESIS = (
 
 
 class BucleConversacional:
-    """Hasta tres decisiones por turno. El agente aplica las herramientas."""
+    """Hasta cinco decisiones por turno. El agente aplica las herramientas."""
 
     def __init__(self, motor, herramientas: RegistroHerramientas) -> None:
         """Guarda el motor que implementa ``conversar`` y el catálogo."""
@@ -50,7 +74,7 @@ def _definicion(herramienta: Herramienta) -> dict[str, object]:
 
 
 def _recientes(historial: Sequence[Mapping[str, str]]) -> list[dict[str, str]]:
-    """Conserva el contexto de sistema y los últimos ocho mensajes de charla.
+    """Conserva el contexto de sistema y los últimos 20 mensajes de charla.
 
     Omite los mensajes internos de confirmación: no deben ensuciar al modelo.
     """
@@ -67,4 +91,4 @@ def _recientes(historial: Sequence[Mapping[str, str]]) -> list[dict[str, str]]:
             sistema.append(pieza)
         else:
             dialogo.append(pieza)
-    return sistema + dialogo[-8:]
+    return sistema + dialogo[-MENSAJES_RECIENTES:]

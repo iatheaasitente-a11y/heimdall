@@ -11,6 +11,9 @@ from urllib.request import Request, urlopen
 
 from app.llm.interfaz import ErrorRespuestaLLM, MotorLLM, RespuestaEstructurada
 
+# Algo más alta que en la clasificación (0): suena natural sin volverse imprevisible.
+TEMPERATURA_CONVERSACION = 0.6
+
 _CERCA = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE)
 
 
@@ -240,6 +243,7 @@ class MotorOllama(MotorLLM):
             "messages": mensajes,
             "stream": False,
             "format": _ESQUEMA_RESPUESTA,
+            "think": False,
             "options": {"temperature": 0},
             "keep_alive": "30m",
         }
@@ -271,24 +275,23 @@ class MotorOllama(MotorLLM):
         historial: Sequence[Mapping[str, str]],
         herramientas: Sequence[Mapping[str, object]],
     ):
-        """Pide al modelo que charle o que elija una herramienta.
+        """Pide al modelo que charle o que llame a una herramienta.
+
+        Las herramientas van en ``tools`` (nativo de Ollama), no en el prompt.
+        ``think: false`` evita que qwen3 gaste el turno pensando y devuelva un
+        contenido vacío (eso acababa en ``MENSAJE_DEGRADADO``).
 
         Raises:
             OSError: Si Ollama no responde.
-            ErrorRespuestaLLM: Si el JSON no es una decisión válida.
+            ErrorRespuestaLLM: Si la respuesta no es una decisión válida.
         """
         from app.llm.conversacion import (
-            ESQUEMA_DECISION,
-            INSTRUCCIONES,
-            parsear_decision,
+            decision_de_mensaje,
+            herramientas_nativas,
+            instrucciones_sistema,
         )
 
-        instrucciones = (
-            INSTRUCCIONES
-            + " Herramientas: "
-            + json.dumps(list(herramientas), ensure_ascii=False)
-        )
-        mensajes = [{"role": "system", "content": instrucciones}]
+        mensajes = [{"role": "system", "content": instrucciones_sistema()}]
         mensajes.extend(
             {"role": mensaje["role"], "content": mensaje["content"]}
             for mensaje in historial
@@ -296,9 +299,10 @@ class MotorOllama(MotorLLM):
         solicitud = {
             "model": self._modelo,
             "messages": mensajes,
+            "tools": herramientas_nativas(herramientas),
             "stream": False,
-            "format": ESQUEMA_DECISION,
-            "options": {"temperature": 0.2},
+            "think": False,
+            "options": {"temperature": TEMPERATURA_CONVERSACION},
             "keep_alive": "30m",
         }
         request = Request(
@@ -310,8 +314,7 @@ class MotorOllama(MotorLLM):
         try:
             with urlopen(request, timeout=self._timeout) as response:
                 cuerpo = json.loads(response.read().decode("utf-8"))
-            contenido = cuerpo["message"]["content"]
-            return parsear_decision(_objeto_json(contenido))
+            return decision_de_mensaje(cuerpo["message"])
         except ErrorRespuestaLLM:
             raise
         except (KeyError, TypeError, ValueError) as error:
