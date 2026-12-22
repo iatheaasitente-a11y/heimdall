@@ -8,7 +8,11 @@ from uuid import uuid4
 import pytest
 from pydantic import Field
 
-from app.agents.conversacional import SIN_SINTESIS, BucleConversacional
+from app.agents.conversacional import (
+    PASOS_CONVERSACION,
+    SIN_SINTESIS,
+    BucleConversacional,
+)
 from app.agents.personal import AgentePersonal
 from app.bot_telegram import EsperaTrasCorte, _elegir_motor
 from app.composicion import crear_composicion
@@ -175,12 +179,12 @@ def test_la_segunda_validacion_falla_sin_volcar_datos():
     assert len(motor.vistos) == 2
 
 
-def test_tres_lecturas_no_vuelcan_el_resultado():
+def test_lecturas_sin_fin_no_vuelcan_el_resultado():
     registro = _registro_lectura()
     decision = DecisionConversacion(
         "herramienta", "", "web_buscar", {"consulta": "clima"}
     )
-    motor = _Motor([decision, decision, decision])
+    motor = _Motor([decision] * PASOS_CONVERSACION)
     agente = AgentePersonal(registro, bucle=BucleConversacional(motor, registro))
     salida = agente.procesar(uuid4(), uuid4(), "busca")
     assert salida == {"ok": False, "error": SIN_SINTESIS}

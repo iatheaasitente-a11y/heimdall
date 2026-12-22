@@ -203,15 +203,29 @@ def test_charla_natural_y_herramienta_sin_plantilla():
     assert salida == {"ok": True, "datos": "¿Qué tal el día?"}
     assert "Puedo ayudarte" not in salida["datos"]
 
-    herramienta = Motor(
-        DecisionConversacion("herramienta", "", "habitos_listar", {})
+    class Secuencia:
+        def __init__(self, decisiones):
+            self.decisiones = list(decisiones)
+            self.vistos = []
+
+        def conversar(self, historial, herramientas):
+            self.vistos.append(list(historial))
+            return self.decisiones.pop(0)
+
+    # P106: habitos_listar es de lectura: el modelo ve el resultado y lo cuenta.
+    herramienta = Secuencia(
+        [
+            DecisionConversacion("herramienta", "", "habitos_listar", {}),
+            DecisionConversacion("charlar", "Tienes un hábito: beber agua.", "", {}),
+        ]
     )
     agente = AgentePersonal(
         registro,
         bucle=BucleConversacional(herramienta, registro),
     )
     hecho = agente.procesar(uuid4(), uuid4(), "qué hábitos tengo")
-    assert hecho == {"ok": True, "datos": ["agua"]}
+    assert hecho == {"ok": True, "datos": "Tienes un hábito: beber agua."}
+    assert "agua" in str(herramienta.vistos[1][-1]["content"])
 
 
 def test_motor_caido_deja_un_aviso_util():

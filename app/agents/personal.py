@@ -200,7 +200,7 @@ class AgentePersonal(AgenteBase):
         texto: str,
         historial: Sequence[Mapping[str, str]],
     ) -> dict[str, object]:
-        """Charla, ejecuta o sintetiza, con tres pasos como máximo."""
+        """Charla, ejecuta o sintetiza, con ``PASOS_CONVERSACION`` pasos como máximo."""
         mensajes: list[dict[str, object]] = []
         contexto = self._texto_contexto(usuario_id)
         if contexto:
