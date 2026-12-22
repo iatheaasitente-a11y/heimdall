@@ -10,6 +10,7 @@ lenguaje interpreta y explica; Python calcula; SQLite conserva los datos.
 | [arquitectura.md](arquitectura.md) | Capas, flujo de una petición, reglas |
 | [decisiones.md](decisiones.md) | Decisiones de diseño y motivos |
 | [hoja-de-ruta.md](hoja-de-ruta.md) | Qué falta y qué revisar |
+| [hoja-de-ruta-bots-2026-12.md](hoja-de-ruta-bots-2026-12.md) | Hoja de ruta dic 2026: `/menu`, personalización, voz, check-ins y métricas sin PII |
 | [mejoras-agenda.md](mejoras-agenda.md) | Mejoras de la agenda y sus tests |
 | [sesiones/](sesiones/README.md) | Registro de cada sesión de trabajo |
 | [historico/dominio.md](historico/dominio.md) | Clases, campos y métodos |
