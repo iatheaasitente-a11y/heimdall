@@ -1,13 +1,27 @@
-"""Lectura web de solo lectura. Bloquea redes privadas y sigue pocos saltos."""
+"""Lectura web de solo lectura. Bloquea redes privadas y sigue pocos saltos.
 
+Contra el DNS rebinding (P104): el nombre se resuelve una sola vez, se comprueban todas sus IP y la
+conexión se abre contra esas IP ya comprobadas. El nombre solo se usa para el SNI, la cabecera Host y la
+verificación del certificado. Sin proxies del entorno.
+"""
+
+import http.client
 import ipaddress
 import os
 import re
 import socket
+import ssl
 from collections.abc import Callable, Mapping
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit, urlunsplit
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import (
+    HTTPHandler,
+    HTTPRedirectHandler,
+    HTTPSHandler,
+    ProxyHandler,
+    Request,
+    build_opener,
+)
 
 _TAILSCALE = ipaddress.ip_network((0x64400000, 10))
 _NOMBRES_LOCALES = {"localhost", "host.docker.internal"}
@@ -40,6 +54,57 @@ class _SinSeguir(HTTPRedirectHandler):
         return
 
 
+class _ConexionFijada(http.client.HTTPSConnection):
+    """HTTPS contra IP ya comprobadas: no vuelve a preguntar al DNS."""
+
+    def __init__(self, host, *args, ips: tuple[str, ...] = (), **kwargs) -> None:
+        super().__init__(host, *args, **kwargs)
+        self._ips = tuple(ips)
+
+    def connect(self) -> None:
+        """Prueba las IP comprobadas en orden. El certificado se verifica con el nombre."""
+        if not self._ips:
+            raise OSError("sin direcciones comprobadas")
+        ultimo: OSError | None = None
+        for ip in self._ips:
+            try:
+                crudo = socket.create_connection((ip, self.port), self.timeout)
+            except OSError as error:
+                ultimo = error
+                continue
+            self.sock = self._context.wrap_socket(crudo, server_hostname=self.host)
+            return
+        raise ultimo or OSError("no se pudo conectar")
+
+
+class _HTTPSFijado(HTTPSHandler):
+    """Abre cada petición HTTPS con ``_ConexionFijada``."""
+
+    def __init__(self, ips: tuple[str, ...]) -> None:
+        super().__init__(context=ssl.create_default_context())
+        self.ips = tuple(ips)
+
+    def https_open(self, req):
+        """Como el de urllib, pero sin resolver otra vez el nombre."""
+        def fabrica(host, **kwargs):
+            return _ConexionFijada(host, ips=self.ips, **kwargs)
+
+        return self.do_open(fabrica, req, context=self._context)
+
+
+class _SinHTTP(HTTPHandler):
+    """``http://`` nunca conecta (``_comprobar`` ya lo rechaza; esto es la segunda puerta)."""
+
+    def http_open(self, req):
+        """Rechaza sin abrir ningún socket."""
+        raise URLError("solo https")
+
+
+def _abridor_fijado(ips: tuple[str, ...]):
+    """Abridor sin proxies, sin http, sin redirecciones automáticas y con la conexión fijada a ``ips``."""
+    return build_opener(ProxyHandler({}), _SinSeguir, _SinHTTP, _HTTPSFijado(ips))
+
+
 class ClienteWeb:
     """GET con tope de tiempo y de bytes. Sin cookies ni credenciales."""
 
@@ -52,7 +117,7 @@ class ClienteWeb:
         endpoint: str = "",
     ) -> None:
         """Inyecta red y límites. ``endpoint`` es la búsqueda configurada."""
-        self._abridor = abridor if abridor is not None else build_opener(_SinSeguir)
+        self._abridor = abridor      # None: uno nuevo por petición, fijado a las IP comprobadas
         self._resolver = socket.getaddrinfo if resolver is None else resolver
         self._timeout = timeout
         self._max_bytes = max_bytes
@@ -92,14 +157,15 @@ class ClienteWeb:
         """Lee el cuerpo como texto, como mucho ``max_bytes``."""
         actual = url
         for _ in range(MAX_SALTOS + 1):
-            self._comprobar(actual)
+            ips = self._comprobar(actual)
+            abridor = self._abridor if self._abridor is not None else _abridor_fijado(ips)
             solicitud = Request(
                 actual,
                 headers={"Accept": "text/plain, text/html;q=0.5", "User-Agent": "heimdall"},
                 method="GET",
             )
             try:
-                with self._abridor.open(solicitud, timeout=self._timeout) as respuesta:
+                with abridor.open(solicitud, timeout=self._timeout) as respuesta:
                     crudo = respuesta.read(self._max_bytes + 1)
             except HTTPError as error:
                 if error.code in {301, 302, 303, 307, 308}:
@@ -117,7 +183,8 @@ class ClienteWeb:
             return _envolver(_a_texto_plano(texto))
         raise ErrorWeb("Demasiadas redirecciones.")
 
-    def _comprobar(self, url: str) -> None:
+    def _comprobar(self, url: str) -> tuple[str, ...]:
+        """Devuelve las IP comprobadas, en el orden del DNS y sin repetir."""
         partes = urlsplit(url)
         host = (partes.hostname or "").rstrip(".").lower()
         if (
@@ -137,6 +204,7 @@ class ClienteWeb:
             raise ErrorWeb("No se pudo comprobar la dirección.") from error
         if not direcciones or any(not _publica(ip) for ip in direcciones):
             raise ErrorWeb("La dirección no está permitida.")
+        return tuple(dict.fromkeys(str(ip) for ip in direcciones))
 
 
 def _a_texto_plano(html: str) -> str:
