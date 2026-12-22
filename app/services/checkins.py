@@ -3,7 +3,8 @@
 from app.services.preferencias import nombre_valido
 
 # Respuestas que cierran la pregunta del check-in sin anotar nada.
-SALTAR = frozenset({"saltar", "salta", "omitir", "luego", "ahora no", "no", "cancelar"})
+SALTAR = frozenset({"saltar", "salta", "omitir", "luego", "ahora no", "cancelar"})
+_PUNTUACION = ".,;:!¡?¿ "
 
 
 def _hora(valor: object, defecto: int) -> int:
@@ -70,7 +71,13 @@ class Checkins:
             # Una orden (/menu, /dia…) cierra la pregunta abierta y sigue su camino normal: no se traga.
             self._pref(usuario.id, "checkin_espera", "")
             return None
-        if limpio.lower().strip(".!¡ ") in SALTAR:
+        if espera != "nombre" and limpio.lower().strip(_PUNTUACION) in SALTAR:
+            if espera == "reflexion":
+                # La primera frase ya dada no se pierde: se guarda sin reflexión.
+                fecha = ahora.astimezone(usuario.zona()).date().isoformat()
+                resumen = str(usuario.preferencias.get("checkin_borrador_resumen") or "")
+                if resumen:
+                    self._guardar(usuario.id, fecha, resumen=resumen)
             self._pref(usuario.id, "checkin_espera", "")
             self._pref(usuario.id, "checkin_borrador_resumen", "")
             return "Vale, lo dejamos para otro día."

@@ -188,6 +188,44 @@ class TestCheckins(unittest.TestCase):
         self.assertIsNone(dias.obtener_dia(usuario.id, "2026-12-22"))
         self.assertIsNone(checkins.aviso_si_toca(usuarios.obtener(usuario.id), ahora))   # no se repite hoy
 
+    def test_menu_por_el_conector_cierra_el_checkin(self):
+        """2.ª revisión de Grok: /menu llega por el conector y también cierra la pregunta."""
+        conexion, usuarios, usuario = _entorno()
+        usuarios.cambiar_preferencia(usuario.id, "checkin_espera", "resumen")
+        transporte = _Transporte()
+        conector = _conector(
+            conexion, usuarios, usuario, transporte,
+            repositorio_dia=RepositorioDiaSQLite(conexion),
+            reloj=lambda: datetime(2026, 12, 22, 21, 30, tzinfo=MADRID),
+        )
+        conector.procesar_actualizacion(
+            {"message": {"chat": {"id": 123, "type": "private"}, "text": "/menu"}}, 15
+        )
+        self.assertTrue(transporte.cuerpos[0]["reply_markup"]["inline_keyboard"])
+        self.assertEqual(usuarios.obtener(usuario.id).preferencias["checkin_espera"], "")
+
+    def test_saltar_en_la_reflexion_guarda_el_resumen(self):
+        conexion, usuarios, usuario = _entorno()
+        dias = RepositorioDiaSQLite(conexion)
+        checkins = Checkins(usuarios, dias)
+        ahora = datetime(2026, 12, 22, 21, 10, tzinfo=MADRID)
+        usuarios.cambiar_preferencia(usuario.id, "checkin_espera", "resumen")
+        checkins.texto(usuario, "Un día largo", ahora)
+        self.assertEqual(checkins.texto(usuario, "¿Luego?", ahora), "Vale, lo dejamos para otro día.")
+        fila = dias.obtener_dia(usuario.id, "2026-12-22")
+        self.assertEqual(fila["resumen"], "Un día largo")
+        self.assertIn(fila["reflexion"], ("", None))
+
+    def test_no_es_una_respuesta_y_saltar_vale_de_nombre(self):
+        conexion, usuarios, usuario = _entorno()
+        dias = RepositorioDiaSQLite(conexion)
+        checkins = Checkins(usuarios, dias)
+        ahora = datetime(2026, 12, 22, 21, 10, tzinfo=MADRID)
+        usuarios.cambiar_preferencia(usuario.id, "checkin_espera", "resumen")
+        self.assertTrue(checkins.texto(usuario, "no,", ahora).startswith("¿Qué te llevas"))
+        usuarios.cambiar_preferencia(usuario.id, "checkin_espera", "nombre")
+        self.assertEqual(checkins.texto(usuario, "Luego", ahora), "A partir de ahora me llamo Luego.")
+
     def test_hermes_no_se_presenta_como_heimdall(self):
         from unittest import mock
 

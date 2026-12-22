@@ -225,16 +225,17 @@ class ConectorTelegram:
                 return
         self._por_voz = isinstance(nota, dict)
         try:
-            orden = texto.strip().split()[0].lower().split("@", 1)[0]
-            if orden == "/menu":
-                mensaje_menu, teclado = self._menu.abrir(usuario, self._reloj())
-                self._enviar_texto(chat_id, mensaje_menu, timeout_http, teclado)
-                return
+            # Primero el check-in: una orden (también /menu) cierra la pregunta abierta y sigue.
             if self._checkins is not None:
                 respuesta = self._checkins.texto(usuario, texto.strip(), self._reloj())
                 if respuesta is not None:
                     self._enviar_texto(chat_id, respuesta, timeout_http)
                     return
+            orden = texto.strip().split()[0].lower().split("@", 1)[0]
+            if orden == "/menu":
+                mensaje_menu, teclado = self._menu.abrir(usuario, self._reloj())
+                self._enviar_texto(chat_id, mensaje_menu, timeout_http, teclado)
+                return
             self._atender(chat_id, usuario_id, usuario, texto.strip(), timeout_http)
         finally:
             self._por_voz = False
