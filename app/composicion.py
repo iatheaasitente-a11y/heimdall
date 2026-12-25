@@ -64,8 +64,13 @@ def crear_composicion(
     motor: MotorLLM | None = None,
     modo_llm: str | None = None,
     fuente_nba: FuenteNBA | None = None,
+    oficina: bool | None = None,
 ) -> Composicion:
-    """Compone la aplicación sobre una conexión y dependencias inyectadas."""
+    """Compone la aplicación sobre una conexión y dependencias inyectadas.
+
+    ``oficina=None`` respeta la bandera de entorno. ``True`` o ``False`` la
+    fijan para esta conexión (un usuario no hereda la decisión de otro).
+    """
     repositorio_usuarios = RepositorioUsuariosSQLite(conexion)
     repositorio_eventos = RepositorioEventosSQLite(conexion)
     repositorio_habitos = RepositorioHabitosSQLite(conexion)
@@ -137,7 +142,7 @@ def crear_composicion(
         habitos,
     ):
         herramientas.registrar(herramienta)
-    if oficina_activada():
+    if oficina_activada() if oficina is None else oficina:
         url_oficina = os.getenv("HEIMDALL_OFICINA_ESTADO_URL", "")
         herramientas.registrar(
             herramienta_oficina(lambda: leer_estado(url_oficina, build_opener()))

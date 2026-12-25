@@ -30,9 +30,10 @@ from uuid import UUID
 from app.composicion import crear_composicion
 from app.database.connection import DEFAULT_DATABASE_PATH, sesion_sqlite
 from app.database.init_db import inicializar_base_datos
+from app.enrutador import EnrutadorUsuarios, chat_de_actualizacion, modo_unificado
 from app.llm.configuracion import crear_motor
 from app.services.errores import UsuarioNoEncontrado
-from app.telegram.conector import ConectorTelegram
+from app.telegram.conector import ConectorTelegram, _validar_update_id
 from app.telegram.configuracion import ConfiguracionTelegram
 from app.telegram.voz import ClienteVoz
 
@@ -179,6 +180,144 @@ def ejecutar_bot(
             hechas += 1
 
 
+def _montar_conector(
+    conexion,
+    aplicacion,
+    configuracion: ConfiguracionTelegram,
+    usuario_id: UUID,
+    *,
+    reloj: Callable[[], datetime],
+    transporte,
+    voz: ClienteVoz | None,
+    pausar: Callable[[float], None],
+    espera_corte: EsperaTrasCorte,
+):
+    """Un conector atado a una sola base y a un solo chat."""
+    return ConectorTelegram(
+        configuracion,
+        {chat_id: usuario_id for chat_id in configuracion.chat_ids},
+        aplicacion.usuarios,
+        aplicacion.conversaciones,
+        aplicacion.router,
+        confirmar=conexion.commit,
+        revertir=conexion.rollback,
+        pausar_error=lambda: pausar(espera_corte.siguiente()),
+        recordatorios=aplicacion.recordatorios,
+        transporte=transporte,
+        voz=voz,
+        avisar_sano=espera_corte.reiniciar,
+        agenda=aplicacion.agenda,
+        habitos=aplicacion.habitos,
+        objetivos=aplicacion.objetivos,
+        dia=aplicacion.dia,
+        repositorio_dia=aplicacion.repositorio_dia,
+        reloj=reloj,
+    )
+
+
+def ejecutar_unificado(
+    configuracion: ConfiguracionTelegram,
+    enrutador: EnrutadorUsuarios,
+    *,
+    motor: object = None,
+    reloj: Callable[[], datetime] = lambda: datetime.now(UTC),
+    vueltas: int | None = None,
+    transporte=None,
+    voz: ClienteVoz | None = None,
+    pausar: Callable[[float], None] = time.sleep,
+    espera: int = ESPERA_LARGA,
+) -> None:
+    """Long polling único. Cada aviso abre solo la base de ese chat y la cierra.
+
+    Un chat que no está en la lista permitida no crea carpeta ni base.
+    """
+    inicializar_base_datos(enrutador.ruta_poller())
+    with sesion_sqlite(enrutador.ruta_poller()) as conexion_poller:
+        poller_app = crear_composicion(
+            conexion_poller, reloj=reloj, motor=motor, oficina=False
+        )
+        fila = conexion_poller.execute("SELECT id FROM usuarios LIMIT 1").fetchone()
+        if fila is None:
+            poller_id = poller_app.usuarios.registrar("poller").id
+            conexion_poller.commit()
+        else:
+            poller_id = UUID(str(fila["id"]))
+        espera_corte = EsperaTrasCorte()
+        poller = _montar_conector(
+            conexion_poller,
+            poller_app,
+            configuracion,
+            poller_id,
+            reloj=reloj,
+            transporte=transporte,
+            voz=voz,
+            pausar=pausar,
+            espera_corte=espera_corte,
+        )
+        hechas = 0
+        while vueltas is None or hechas < vueltas:
+            try:
+                actualizaciones = poller.obtener_actualizaciones(espera, TIMEOUT_HTTP)
+            except Exception as error:  # noqa: BLE001 - un corte no tumba el bucle
+                _REGISTRO.error("Fallo al leer Telegram: %s", type(error).__name__)
+                pausar(espera_corte.siguiente())
+                hechas += 1
+                continue
+            for actualizacion in actualizaciones:
+                try:
+                    update_id = _validar_update_id(actualizacion)
+                    _despachar_actualizacion(
+                        actualizacion,
+                        configuracion,
+                        enrutador,
+                        motor=motor,
+                        reloj=reloj,
+                        transporte=transporte,
+                        voz=voz,
+                        pausar=pausar,
+                        espera_corte=espera_corte,
+                    )
+                except Exception as error:  # noqa: BLE001 - un aviso no tumba el bucle
+                    _REGISTRO.error("Fallo al atender un chat: %s", type(error).__name__)
+                    pausar(espera_corte.siguiente())
+                    break
+                poller._offset = max(poller._offset or 0, update_id + 1)
+            hechas += 1
+
+
+def _despachar_actualizacion(
+    actualizacion: Mapping[str, object],
+    configuracion: ConfiguracionTelegram,
+    enrutador: EnrutadorUsuarios,
+    *,
+    motor: object,
+    reloj: Callable[[], datetime],
+    transporte,
+    voz: ClienteVoz | None,
+    pausar: Callable[[float], None],
+    espera_corte: EsperaTrasCorte,
+) -> None:
+    """Abre la base del chat del aviso. Si el chat no está permitido, no abre nada."""
+    chat_id = chat_de_actualizacion(actualizacion)
+    if chat_id is None or chat_id not in configuracion.chat_ids:
+        return
+    propia = ConfiguracionTelegram(configuracion.token, frozenset({chat_id}))
+    with enrutador.sesion(chat_id, reloj=reloj, motor=motor) as ctx:
+        conector = _montar_conector(
+            ctx.conexion,
+            ctx.composicion,
+            propia,
+            ctx.usuario_id,
+            reloj=reloj,
+            transporte=transporte,
+            voz=voz,
+            pausar=pausar,
+            espera_corte=espera_corte,
+        )
+        conector.procesar_actualizacion(actualizacion, TIMEOUT_HTTP)
+        conector.enviar_recordatorios_vencidos(TIMEOUT_HTTP)
+
+
 def _elegir_motor():
     """Motor configurado. Un fallo al arrancar no lo descarta.
 
@@ -207,11 +346,30 @@ def main() -> int:
     """Punto de entrada de ``python -m app.bot_telegram``."""
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     try:
-        configuracion, usuario_id, database = leer_configuracion()
-        motor = _elegir_motor()
+        if modo_unificado():
+            configuracion = ConfiguracionTelegram.desde_entorno()
+            if not configuracion.habilitada:
+                raise ErrorArranque("Falta TELEGRAM_BOT_TOKEN o TELEGRAM_CHAT_ID.")
+            enrutador = EnrutadorUsuarios.desde_entorno()
+            motor = _elegir_motor()
+        else:
+            configuracion, usuario_id, database = leer_configuracion()
+            motor = _elegir_motor()
     except (ErrorArranque, ValueError) as error:
         print(f"No se puede arrancar Heimdall en Telegram: {error}", file=sys.stderr)
         return 2
+    if modo_unificado():
+        print("Heimdall unificado: cada chat abre solo su base. Ctrl+C para parar.")
+        try:
+            ejecutar_unificado(
+                configuracion,
+                enrutador,
+                motor=motor,
+                voz=ClienteVoz.desde_entorno(),
+            )
+        except KeyboardInterrupt:
+            print("Heimdall detenido.")
+        return 0
     print("Heimdall escuchando en Telegram. Ctrl+C para parar.")
     try:
         ejecutar_bot(configuracion, usuario_id, database, motor=motor, voz=ClienteVoz.desde_entorno())
